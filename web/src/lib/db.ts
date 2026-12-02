@@ -6,11 +6,14 @@ const DATA_DIR = path.resolve(process.cwd(), ".data");
 const DB_PATH = path.join(DATA_DIR, "drive.sqlite");
 export const BLOBS_DIR = path.join(DATA_DIR, "blobs");
 
-let dbInstance: DatabaseSync | null = null;
+const globalForDb = globalThis as typeof globalThis & {
+  __f0undrDriveDb?: DatabaseSync;
+};
 
 function initSchema(db: DatabaseSync): void {
   db.exec(`
     PRAGMA journal_mode = WAL;
+    PRAGMA busy_timeout = 5000;
     PRAGMA foreign_keys = ON;
 
     CREATE TABLE IF NOT EXISTS users (
@@ -129,11 +132,12 @@ function initSchema(db: DatabaseSync): void {
 }
 
 export function getDb(): DatabaseSync {
-  if (!dbInstance) {
+  if (!globalForDb.__f0undrDriveDb) {
     fs.mkdirSync(DATA_DIR, { recursive: true });
     fs.mkdirSync(BLOBS_DIR, { recursive: true });
-    dbInstance = new DatabaseSync(DB_PATH);
-    initSchema(dbInstance);
+    const db = new DatabaseSync(DB_PATH);
+    initSchema(db);
+    globalForDb.__f0undrDriveDb = db;
   }
-  return dbInstance;
+  return globalForDb.__f0undrDriveDb;
 }
