@@ -1,0 +1,210 @@
+import crypto from "node:crypto";
+import { NextRequest, NextResponse } from "next/server";
+import { getDb } from "@/lib/db";
+import { getRequestUser } from "@/lib/auth";
+import {
+  getBreadcrumbs,
+  getFolderAccess,
+  getUserStorageUsage,
+  logActivity,
+} from "@/lib/drive";
+
+export async function GET(req: NextRequest) {
+  const user = await getRequestUser(req);
+  if (!user) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const db = getDb();
+  const { searchParams } = req.nextUrl;
+  const section = searchParams.get("section") ?? "my-drive";
+  const folderId = searchParams.get("folderId") || null;
+  const q = (searchParams.get("q") ?? "").trim();
+
+  let folders: unknown[] = [];
+  let files: unknown[] = [];
+  let breadcrumbs: Array<{ id: string; name: string }> = [];
+
+  if (q) {
+    const like = `%${q}%`;
+    folders = db
+      .prepare(
+        `SELECT f.*, 'owner' as access_role FROM folders f
+         WHERE f.owner_id = ? AND f.trashed_at IS NULL AND f.name LIKE ?
+         ORDER BY f.name COLLATE NOCASE ASC`
+      )
+      .all(user.id, like);
+    files = db
+      .prepare(
+        `SELECT f.*, 'owner' as access_role FROM files f
+         WHERE f.owner_id = ? AND f.trashed_at IS NULL AND f.name LIKE ?
+         ORDER BY f.updated_at DESC`
+      )
+      .all(user.id, like);
+  } else if (section === "starred") {
+    folders = db
+      .prepare(
+        `SELECT *, 'owner' as access_role FROM folders
+         WHERE owner_id = ? AND is_starred = 1 AND trashed_at IS NULL
+         ORDER BY name COLLATE NOCASE ASC`
+      )
+      .all(user.id);
+    files = db
+      .prepare(
+        `SELECT *, 'owner' as access_role FROM files
+         WHERE owner_id = ? AND is_starred = 1 AND trashed_at IS NULL
+         ORDER BY updated_at DESC`
+      )
+      .all(user.id);
+  } else if (section === "recent") {
+    files = db
+      .prepare(
+        `SELECT *, 'owner' as access_role FROM files
+         WHERE owner_id = ? AND trashed_at IS NULL
+         ORDER BY updated_at DESC LIMIT 50`
+      )
+      .all(user.id);
+  } else if (section === "trash") {
+    folders = db
+      .prepare(
+        `SELECT *, 'owner' as access_role FROM folders
+         WHERE owner_id = ? AND trashed_at IS NOT NULL
+         ORDER BY trashed_at DESC`
+      )
+      .all(user.id);
+    files = db
+      .prepare(
+        `SELECT *, 'owner' as access_role FROM files
+         WHERE owner_id = ? AND trashed_at IS NOT NULL
+         ORDER BY trashed_at DESC`
+      )
+      .all(user.id);
+  } else if (section === "shared") {
+    if (folderId) {
+      const access = getFolderAccess(user.id, folderId);
+      if (!access) {
+        return NextResponse.json({ error: "Folder not found or access denied." }, { status: 403 });
+      }
+      folders = db
+        .prepare(
+          `SELECT *, ? as access_role FROM folders
+           WHERE parent_id = ? AND trashed_at IS NULL
+           ORDER BY name COLLATE NOCASE ASC`
+        )
+        .all(access, folderId);
+      files = db
+        .prepare(
+          `SELECT *, ? as access_role FROM files
+           WHERE folder_id = ? AND trashed_at IS NULL
+           ORDER BY updated_at DESC`
+        )
+        .all(access, folderId);
+      breadcrumbs = getBreadcrumbs(user.id, folderId);
+    } else {
+      folders = db
+        .prepare(
+          `SELECT f.*, s.permission as access_role, u.name as shared_by_name, u.email as shared_by_email
+           FROM item_shares s
+           JOIN folders f ON f.id = s.resource_id
+           JOIN users u ON u.id = s.owner_id
+           WHERE s.resource_type = 'folder' AND s.shared_with_user_id = ? AND f.trashed_at IS NULL
+           ORDER BY s.created_at DESC`
+        )
+        .all(user.id);
+      files = db
+        .prepare(
+          `SELECT f.*, s.permission as access_role, u.name as shared_by_name, u.email as shared_by_email
+           FROM item_shares s
+           JOIN files f ON f.id = s.resource_id
+           JOIN users u ON u.id = s.owner_id
+           WHERE s.resource_type = 'file' AND s.shared_with_user_id = ? AND f.trashed_at IS NULL
+           ORDER BY s.created_at DESC`
+        )
+        .all(user.id);
+    }
+  } else {
+    // my-drive
+    if (folderId) {
+      const access = getFolderAccess(user.id, folderId);
+      if (!access) {
+        return NextResponse.json({ error: "Folder not found or access denied." }, { status: 403 });
+      }
+      folders = db
+        .prepare(
+          `SELECT *, ? as access_role FROM folders
+           WHERE parent_id = ? AND trashed_at IS NULL
+           ORDER BY name COLLATE NOCASE ASC`
+        )
+        .all(access, folderId);
+      files = db
+        .prepare(
+          `SELECT *, ? as access_role FROM files
+           WHERE folder_id = ? AND trashed_at IS NULL
+           ORDER BY updated_at DESC`
+        )
+        .all(access, folderId);
+      breadcrumbs = getBreadcrumbs(user.id, folderId);
+    } else {
+      folders = db
+        .prepare(
+          `SELECT *, 'owner' as access_role FROM folders
+           WHERE owner_id = ? AND parent_id IS NULL AND trashed_at IS NULL
+           ORDER BY name COLLATE NOCASE ASC`
+        )
+        .all(user.id);
+      files = db
+        .prepare(
+          `SELECT *, 'owner' as access_role FROM files
+           WHERE owner_id = ? AND folder_id IS NULL AND trashed_at IS NULL
+           ORDER BY updated_at DESC`
+        )
+        .all(user.id);
+    }
+  }
+
+  return NextResponse.json({
+    folders,
+    files,
+    breadcrumbs,
+    usage: getUserStorageUsage(user.id),
+  });
+}
+
+export async function POST(req: NextRequest) {
+  const user = await getRequestUser(req);
+  if (!user) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const body = (await req.json()) as { name?: string; parentId?: string | null };
+  const name = (body.name ?? "").trim();
+  const parentId = body.parentId ?? null;
+
+  if (!name) {
+    return NextResponse.json({ error: "Folder name is required." }, { status: 400 });
+  }
+
+  let ownerId = user.id;
+  if (parentId) {
+    const access = getFolderAccess(user.id, parentId);
+    if (access !== "owner" && access !== "editor") {
+      return NextResponse.json({ error: "You do not have permission to create folders here." }, { status: 403 });
+    }
+    const parentRow = getDb().prepare("SELECT owner_id FROM folders WHERE id = ?").get(parentId) as
+      | { owner_id: string }
+      | undefined;
+    if (parentRow) ownerId = parentRow.owner_id;
+  }
+
+  const db = getDb();
+  const id = crypto.randomUUID();
+  const now = new Date().toISOString();
+  db.prepare(
+    `INSERT INTO folders (id, owner_id, parent_id, name, is_starred, trashed_at, created_at, updated_at)
+     VALUES (?, ?, ?, ?, 0, NULL, ?, ?)`
+  ).run(id, ownerId, parentId, name, now, now);
+
+  logActivity(user.id, "create_folder", "folder", id, name);
+  const folder = db.prepare("SELECT *, 'owner' as access_role FROM folders WHERE id = ?").get(id);
+  return NextResponse.json({ folder }, { status: 201 });
+}

@@ -1,0 +1,1053 @@
+"use client";
+
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import {
+  Activity,
+  ChevronRight,
+  Clock,
+  Download,
+  Eye,
+  File as FileIcon,
+  FileAudio,
+  FileCode,
+  FileImage,
+  FileText,
+  FileVideo,
+  Folder,
+  FolderPlus,
+  HardDrive,
+  LayoutGrid,
+  List,
+  LogOut,
+  Menu,
+  Pencil,
+  Plus,
+  RotateCcw,
+  Search,
+  Share2,
+  Shield,
+  Star,
+  Trash2,
+  Upload,
+  Users,
+  X,
+} from "lucide-react";
+import {
+  ActivityItem,
+  DriveFile,
+  DriveFolder,
+  DriveUser,
+  formatBytes,
+  formatRelativeDate,
+  StorageUsage,
+} from "@/lib/format";
+import { FilePreviewModal } from "./FilePreviewModal";
+import { ShareModal } from "./ShareModal";
+
+type Section = "my-drive" | "shared" | "recent" | "starred" | "trash" | "activity";
+
+interface DriveWorkspaceProps {
+  user: DriveUser;
+  initialUsage: StorageUsage;
+  onLogout: () => void;
+}
+
+function FileTypeIcon({ mime, name }: { mime: string; name: string }) {
+  if (mime.startsWith("image/")) return <FileImage className="w-5 h-5 text-[#0f766e]" />;
+  if (mime.startsWith("video/")) return <FileVideo className="w-5 h-5 text-[#b45309]" />;
+  if (mime.startsWith("audio/")) return <FileAudio className="w-5 h-5 text-[#0f52ba]" />;
+  if (mime === "application/pdf" || mime.startsWith("text/markdown")) {
+    return <FileText className="w-5 h-5 text-[#b91c1c]" />;
+  }
+  if (/\.(json|ts|tsx|js|jsx|css|html|py|sql)$/i.test(name) || mime === "application/json") {
+    return <FileCode className="w-5 h-5 text-[#0f52ba]" />;
+  }
+  return <FileIcon className="w-5 h-5 text-[var(--ink-muted)]" />;
+}
+
+export function DriveWorkspace({ user, initialUsage, onLogout }: DriveWorkspaceProps) {
+  const [section, setSection] = useState<Section>("my-drive");
+  const [currentFolderId, setCurrentFolderId] = useState<string | null>(null);
+  const [folders, setFolders] = useState<DriveFolder[]>([]);
+  const [files, setFiles] = useState<DriveFile[]>([]);
+  const [breadcrumbs, setBreadcrumbs] = useState<Array<{ id: string; name: string }>>([]);
+  const [usage, setUsage] = useState<StorageUsage>(initialUsage);
+  const [activities, setActivities] = useState<ActivityItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [uploading, setUploading] = useState(false);
+  const [dragActive, setDragActive] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [newMenuOpen, setNewMenuOpen] = useState(false);
+
+  const [previewFile, setPreviewFile] = useState<DriveFile | null>(null);
+  const [shareTarget, setShareTarget] = useState<{ type: "file" | "folder"; id: string; name: string } | null>(null);
+  const [newFolderOpen, setNewFolderOpen] = useState(false);
+  const [newFolderName, setNewFolderName] = useState("");
+  const [renameTarget, setRenameTarget] = useState<{ type: "file" | "folder"; id: string; name: string } | null>(null);
+  const [renameValue, setRenameValue] = useState("");
+  const [toast, setToast] = useState<string | null>(null);
+
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  function showToast(msg: string) {
+    setToast(msg);
+    setTimeout(() => setToast((curr) => (curr === msg ? null : curr)), 2800);
+  }
+
+  const fetchItems = useCallback(async () => {
+    setLoading(true);
+    try {
+      if (section === "activity" && !searchQuery.trim()) {
+        const res = await fetch("/api/activity");
+        if (res.ok) {
+          const data = await res.json();
+          setActivities(data.logs ?? []);
+        }
+        setLoading(false);
+        return;
+      }
+      const params = new URLSearchParams();
+      params.set("section", section);
+      if (currentFolderId && (section === "my-drive" || section === "shared")) {
+        params.set("folderId", currentFolderId);
+      }
+      if (searchQuery.trim()) {
+        params.set("q", searchQuery.trim());
+      }
+      const res = await fetch(`/api/items?${params.toString()}`);
+      if (res.ok) {
+        const data = await res.json();
+        setFolders(data.folders ?? []);
+        setFiles(data.files ?? []);
+        setBreadcrumbs(data.breadcrumbs ?? []);
+        if (data.usage) setUsage(data.usage);
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, [section, currentFolderId, searchQuery]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      fetchItems();
+    }, searchQuery ? 180 : 0);
+    return () => clearTimeout(timer);
+  }, [fetchItems, searchQuery]);
+
+  async function handleUploadFiles(fileList: FileList | File[]) {
+    const list = Array.from(fileList);
+    if (list.length === 0) return;
+    setUploading(true);
+    setNewMenuOpen(false);
+    try {
+      const formData = new FormData();
+      if (currentFolderId && (section === "my-drive" || section === "shared")) {
+        formData.set("folderId", currentFolderId);
+      }
+      for (const f of list) {
+        formData.append("files", f);
+      }
+      const res = await fetch("/api/files/upload", {
+        method: "POST",
+        body: formData,
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.error ?? "Upload failed.");
+        return;
+      }
+      if (data.usage) setUsage(data.usage);
+      showToast(`Uploaded ${list.length} ${list.length === 1 ? "file" : "files"}.`);
+      fetchItems();
+    } catch {
+      showToast("Network error during upload.");
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  async function handleCreateFolder(e: React.FormEvent) {
+    e.preventDefault();
+    if (!newFolderName.trim()) return;
+    const res = await fetch("/api/items", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: newFolderName.trim(),
+        parentId: section === "my-drive" || section === "shared" ? currentFolderId : null,
+      }),
+    });
+    if (res.ok) {
+      setNewFolderName("");
+      setNewFolderOpen(false);
+      showToast("Folder created.");
+      fetchItems();
+    } else {
+      const data = await res.json();
+      showToast(data.error ?? "Could not create folder.");
+    }
+  }
+
+  async function handleRenameSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!renameTarget || !renameValue.trim()) return;
+    const res = await fetch(`/api/items/${renameTarget.type}/${renameTarget.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: renameValue.trim() }),
+    });
+    if (res.ok) {
+      setRenameTarget(null);
+      showToast("Renamed successfully.");
+      fetchItems();
+    }
+  }
+
+  async function handleToggleStar(type: "file" | "folder", id: string, current: number) {
+    await fetch(`/api/items/${type}/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ isStarred: current === 0 }),
+    });
+    fetchItems();
+  }
+
+  async function handleTrash(type: "file" | "folder", id: string, trashed: boolean) {
+    const res = await fetch(`/api/items/${type}/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ trashed }),
+    });
+    if (res.ok) {
+      showToast(trashed ? "Moved to trash." : "Restored from trash.");
+      fetchItems();
+    } else {
+      const data = await res.json();
+      showToast(data.error ?? "Action denied.");
+    }
+  }
+
+  async function handlePermanentDelete(type: "file" | "folder", id: string) {
+    const res = await fetch(`/api/items/${type}/${id}`, { method: "DELETE" });
+    if (res.ok) {
+      showToast("Deleted permanently.");
+      fetchItems();
+    } else {
+      const data = await res.json();
+      showToast(data.error ?? "Delete failed.");
+    }
+  }
+
+  function switchSection(next: Section) {
+    setSection(next);
+    setCurrentFolderId(null);
+    setSearchQuery("");
+    setMobileMenuOpen(false);
+  }
+
+  const quotaPct = Math.min(100, Math.round((usage.usedBytes / Math.max(usage.quotaBytes, 1)) * 100));
+
+  const navItems: Array<{ id: Section; label: string; icon: React.ReactNode }> = [
+    { id: "my-drive", label: "My Drive", icon: <HardDrive className="w-4 h-4" /> },
+    { id: "shared", label: "Shared with me", icon: <Users className="w-4 h-4" /> },
+    { id: "recent", label: "Recent", icon: <Clock className="w-4 h-4" /> },
+    { id: "starred", label: "Starred", icon: <Star className="w-4 h-4" /> },
+    { id: "activity", label: "Activity", icon: <Activity className="w-4 h-4" /> },
+    { id: "trash", label: "Trash", icon: <Trash2 className="w-4 h-4" /> },
+  ];
+
+  const sectionTitle = searchQuery.trim()
+    ? `Search results for "${searchQuery.trim()}"`
+    : navItems.find((n) => n.id === section)?.label ?? "My Drive";
+
+  return (
+    <div
+      className="min-h-screen flex bg-[var(--bg)] text-[var(--ink)] relative"
+      onDragOver={(e) => {
+        e.preventDefault();
+        if (!dragActive) setDragActive(true);
+      }}
+      onDragLeave={(e) => {
+        if (e.currentTarget === e.target) setDragActive(false);
+      }}
+      onDrop={(e) => {
+        e.preventDefault();
+        setDragActive(false);
+        if (e.dataTransfer.files?.length) {
+          handleUploadFiles(e.dataTransfer.files);
+        }
+      }}
+    >
+      {dragActive && (
+        <div className="fixed inset-0 z-50 bg-[var(--accent)]/15 border-4 border-dashed border-[var(--accent)] flex items-center justify-center pointer-events-none">
+          <div className="bg-[var(--surface)] px-8 py-6 rounded-2xl shadow-xl text-center">
+            <Upload className="w-8 h-8 text-[var(--accent)] mx-auto mb-2" />
+            <div className="text-base font-semibold">Drop files to upload to f0undr Drive</div>
+          </div>
+        </div>
+      )}
+
+      <input
+        ref={fileInputRef}
+        type="file"
+        multiple
+        className="hidden"
+        onChange={(e) => {
+          if (e.target.files) handleUploadFiles(e.target.files);
+          e.target.value = "";
+        }}
+      />
+
+      {/* Mobile Drawer Backdrop */}
+      {mobileMenuOpen && (
+        <div
+          className="fixed inset-0 z-40 bg-black/40 lg:hidden"
+          onClick={() => setMobileMenuOpen(false)}
+        />
+      )}
+
+      {/* Sidebar */}
+      <aside
+        className={`fixed lg:static inset-y-0 left-0 z-40 w-64 bg-[var(--surface)] border-r border-[var(--line)] flex flex-col justify-between p-4 transition-transform duration-200 ${
+          mobileMenuOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"
+        }`}
+      >
+        <div>
+          <div className="flex items-center justify-between px-2 py-1.5 mb-5">
+            <div className="flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-lg bg-[var(--accent)] text-white flex items-center justify-center">
+                <HardDrive className="w-4 h-4" />
+              </div>
+              <span className="font-semibold text-base tracking-tight">f0undr Drive</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(false)}
+              className="lg:hidden p-1.5 rounded-lg hover:bg-[var(--surface-muted)]"
+              aria-label="Close navigation"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="relative mb-5">
+            <button
+              type="button"
+              onClick={() => setNewMenuOpen((v) => !v)}
+              className="w-full py-2.5 px-4 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-sm font-medium flex items-center justify-center gap-2 shadow-xs transition-colors"
+            >
+              <Plus className="w-4 h-4" />
+              <span>{uploading ? "Uploading..." : "New"}</span>
+            </button>
+
+            {newMenuOpen && (
+              <div className="absolute left-0 right-0 mt-2 bg-[var(--surface)] border border-[var(--line)] rounded-xl shadow-lg py-1.5 z-30">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNewMenuOpen(false);
+                    fileInputRef.current?.click();
+                  }}
+                  className="w-full px-3.5 py-2 text-left text-sm hover:bg-[var(--surface-muted)] flex items-center gap-2.5"
+                >
+                  <Upload className="w-4 h-4 text-[var(--accent)]" />
+                  <span>Upload files</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNewMenuOpen(false);
+                    setNewFolderOpen(true);
+                  }}
+                  className="w-full px-3.5 py-2 text-left text-sm hover:bg-[var(--surface-muted)] flex items-center gap-2.5"
+                >
+                  <FolderPlus className="w-4 h-4 text-[var(--accent)]" />
+                  <span>New folder</span>
+                </button>
+              </div>
+            )}
+          </div>
+
+          <nav className="space-y-1">
+            {navItems.map((item) => {
+              const active = section === item.id && !searchQuery.trim();
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => switchSection(item.id)}
+                  className={`w-full px-3 py-2 rounded-lg text-sm font-medium flex items-center gap-3 transition-colors ${
+                    active
+                      ? "bg-[var(--accent-soft)] text-[var(--accent)]"
+                      : "text-[var(--ink-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--ink)]"
+                  }`}
+                >
+                  {item.icon}
+                  <span>{item.label}</span>
+                </button>
+              );
+            })}
+            {user.role === "admin" && (
+              <Link
+                href="/admin"
+                className="w-full px-3 py-2 rounded-lg text-sm font-medium flex items-center gap-3 text-[var(--ink-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--ink)] transition-colors"
+              >
+                <Shield className="w-4 h-4 text-[var(--accent)]" />
+                <span>Admin Panel</span>
+              </Link>
+            )}
+          </nav>
+        </div>
+
+        <div className="pt-4 border-t border-[var(--line)] space-y-3">
+          <div className="px-2">
+            <div className="flex items-center justify-between text-xs font-medium text-[var(--ink)] mb-1.5">
+              <span>Storage</span>
+              <span>{quotaPct}%</span>
+            </div>
+            <div className="h-2 rounded-full bg-[var(--surface-muted)] overflow-hidden">
+              <div
+                className="h-full bg-[var(--accent)] rounded-full"
+                style={{ width: `${Math.max(quotaPct, usage.usedBytes > 0 ? 3 : 0)}%` }}
+              />
+            </div>
+            <p className="mt-1.5 text-xs text-[var(--ink-muted)]">
+              {formatBytes(usage.usedBytes)} of {formatBytes(usage.quotaBytes)} used ({usage.fileCount} files)
+            </p>
+          </div>
+
+          <div className="p-2.5 rounded-xl bg-[var(--bg)] border border-[var(--line)] flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <div className="text-xs font-semibold text-[var(--ink)] truncate">{user.name}</div>
+              <div className="text-[11px] text-[var(--ink-muted)] truncate">{user.email}</div>
+            </div>
+            <button
+              type="button"
+              onClick={onLogout}
+              title="Sign out"
+              aria-label="Sign out"
+              className="p-1.5 rounded-lg text-[var(--ink-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--ink)]"
+            >
+              <LogOut className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      </aside>
+
+      {/* Main Content */}
+      <div className="flex-1 flex flex-col min-w-0">
+        <header className="h-16 bg-[var(--surface)] border-b border-[var(--line)] px-4 sm:px-6 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 flex-1 min-w-0">
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              className="lg:hidden p-2 rounded-lg hover:bg-[var(--surface-muted)]"
+              aria-label="Open navigation"
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+
+            <div className="relative flex-1 max-w-xl">
+              <Search className="w-4 h-4 text-[var(--ink-muted)] absolute left-3 top-2.5" />
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search in Drive..."
+                className="w-full pl-9 pr-3 py-2 text-sm rounded-lg bg-[var(--bg)] border border-[var(--line)] focus:bg-[var(--surface)]"
+              />
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[var(--line)] bg-[var(--surface)] hover:bg-[var(--surface-muted)] text-xs font-medium"
+            >
+              <Upload className="w-3.5 h-3.5" />
+              <span>Upload</span>
+            </button>
+            <div className="flex rounded-lg border border-[var(--line)] p-0.5 bg-[var(--bg)]">
+              <button
+                type="button"
+                onClick={() => setViewMode("grid")}
+                aria-label="Grid view"
+                className={`p-1.5 rounded-md ${
+                  viewMode === "grid" ? "bg-[var(--surface)] text-[var(--ink)] shadow-xs" : "text-[var(--ink-muted)]"
+                }`}
+              >
+                <LayoutGrid className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode("list")}
+                aria-label="List view"
+                className={`p-1.5 rounded-md ${
+                  viewMode === "list" ? "bg-[var(--surface)] text-[var(--ink)] shadow-xs" : "text-[var(--ink-muted)]"
+                }`}
+              >
+                <List className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        </header>
+
+        <main className="flex-1 p-4 sm:p-6 max-w-7xl w-full mx-auto">
+          {/* Breadcrumbs & Title */}
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
+            <div className="flex items-center flex-wrap gap-1.5 text-sm">
+              <button
+                type="button"
+                onClick={() => setCurrentFolderId(null)}
+                className={`font-semibold text-base ${
+                  breadcrumbs.length > 0 ? "text-[var(--ink-muted)] hover:text-[var(--ink)]" : "text-[var(--ink)]"
+                }`}
+              >
+                {sectionTitle}
+              </button>
+              {breadcrumbs.map((crumb) => (
+                <React.Fragment key={crumb.id}>
+                  <ChevronRight className="w-4 h-4 text-[var(--ink-muted)]" />
+                  <button
+                    type="button"
+                    onClick={() => setCurrentFolderId(crumb.id)}
+                    className="font-medium text-base text-[var(--ink)] hover:underline"
+                  >
+                    {crumb.name}
+                  </button>
+                </React.Fragment>
+              ))}
+            </div>
+
+            {section === "my-drive" && !searchQuery && (
+              <button
+                type="button"
+                onClick={() => setNewFolderOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--line)] bg-[var(--surface)] hover:bg-[var(--surface-muted)] text-xs font-medium"
+              >
+                <FolderPlus className="w-3.5 h-3.5" />
+                <span>New folder</span>
+              </button>
+            )}
+          </div>
+
+          {loading ? (
+            <div className="py-16 text-center text-sm text-[var(--ink-muted)]">Loading workspace...</div>
+          ) : section === "activity" && !searchQuery.trim() ? (
+            <div className="bg-[var(--surface)] border border-[var(--line)] rounded-xl divide-y divide-[var(--line)]">
+              {activities.length === 0 ? (
+                <div className="p-8 text-center text-sm text-[var(--ink-muted)]">No activity recorded yet.</div>
+              ) : (
+                activities.map((act) => (
+                  <div key={act.id} className="px-4 py-3 flex items-center justify-between gap-4 text-sm">
+                    <div className="min-w-0">
+                      <span className="font-medium text-[var(--ink)] capitalize">
+                        {act.action.replace("_", " ")}
+                      </span>{" "}
+                      <span className="text-[var(--ink-muted)]">{act.resource_type}</span>{" "}
+                      <span className="font-medium text-[var(--ink)]">{act.resource_name}</span>
+                      {act.details && <span className="text-xs text-[var(--ink-muted)] ml-2">({act.details})</span>}
+                    </div>
+                    <span className="text-xs text-[var(--ink-muted)] shrink-0">
+                      {formatRelativeDate(act.created_at)}
+                    </span>
+                  </div>
+                ))
+              )}
+            </div>
+          ) : folders.length === 0 && files.length === 0 ? (
+            <div className="bg-[var(--surface)] border border-dashed border-[var(--line)] rounded-2xl p-12 text-center">
+              <Upload className="w-8 h-8 text-[var(--ink-muted)] mx-auto mb-3" />
+              <h3 className="text-base font-medium text-[var(--ink)]">
+                {section === "trash" ? "Trash is empty" : "Nothing here yet"}
+              </h3>
+              <p className="mt-1 text-sm text-[var(--ink-muted)]">
+                {section === "trash"
+                  ? "Deleted files and folders stay here until you empty or restore them."
+                  : "Drag and drop files here or click Upload to add content."}
+              </p>
+              {section !== "trash" && (
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="mt-4 px-4 py-2 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-sm font-medium"
+                >
+                  Upload files
+                </button>
+              )}
+            </div>
+          ) : viewMode === "grid" ? (
+            <div className="space-y-6">
+              {folders.length > 0 && (
+                <section>
+                  <h2 className="text-xs font-medium text-[var(--ink-muted)] mb-2.5">Folders</h2>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                    {folders.map((folder) => (
+                      <div
+                        key={folder.id}
+                        className="group bg-[var(--surface)] border border-[var(--line)] hover:border-[var(--accent)]/50 rounded-xl p-3.5 flex items-center justify-between gap-2 transition-colors"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (section !== "trash") {
+                              if (section !== "shared") setSection("my-drive");
+                              setCurrentFolderId(folder.id);
+                            }
+                          }}
+                          className="flex items-center gap-3 min-w-0 flex-1 text-left"
+                        >
+                          <Folder className="w-5 h-5 text-[var(--accent)] shrink-0 fill-[var(--accent-soft)]" />
+                          <div className="min-w-0">
+                            <div className="text-sm font-medium text-[var(--ink)] truncate">{folder.name}</div>
+                            {folder.shared_by_name && (
+                              <div className="text-[11px] text-[var(--ink-muted)] truncate">
+                                From {folder.shared_by_name}
+                              </div>
+                            )}
+                          </div>
+                        </button>
+                        <div className="flex items-center gap-1 shrink-0">
+                          {section === "trash" ? (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => handleTrash("folder", folder.id, false)}
+                                title="Restore"
+                                className="p-1.5 rounded-md hover:bg-[var(--surface-muted)] text-[var(--ink-muted)]"
+                              >
+                                <RotateCcw className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handlePermanentDelete("folder", folder.id)}
+                                title="Delete forever"
+                                className="p-1.5 rounded-md hover:bg-[var(--danger-soft)] text-[var(--danger)]"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </>
+                          ) : (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => handleToggleStar("folder", folder.id, folder.is_starred)}
+                                title="Star"
+                                className="p-1.5 rounded-md hover:bg-[var(--surface-muted)]"
+                              >
+                                <Star
+                                  className={`w-3.5 h-3.5 ${
+                                    folder.is_starred ? "fill-amber-400 text-amber-500" : "text-[var(--ink-muted)]"
+                                  }`}
+                                />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setShareTarget({ type: "folder", id: folder.id, name: folder.name })
+                                }
+                                title="Share"
+                                className="p-1.5 rounded-md hover:bg-[var(--surface-muted)] text-[var(--ink-muted)]"
+                              >
+                                <Share2 className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setRenameTarget({ type: "folder", id: folder.id, name: folder.name });
+                                  setRenameValue(folder.name);
+                                }}
+                                title="Rename"
+                                className="p-1.5 rounded-md hover:bg-[var(--surface-muted)] text-[var(--ink-muted)]"
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                              </button>
+                              {folder.access_role === "owner" && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleTrash("folder", folder.id, true)}
+                                  title="Move to trash"
+                                  className="p-1.5 rounded-md hover:bg-[var(--danger-soft)] text-[var(--ink-muted)] hover:text-[var(--danger)]"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              {files.length > 0 && (
+                <section>
+                  <h2 className="text-xs font-medium text-[var(--ink-muted)] mb-2.5">Files</h2>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                    {files.map((file) => (
+                      <div
+                        key={file.id}
+                        className="bg-[var(--surface)] border border-[var(--line)] hover:border-[var(--accent)]/50 rounded-xl p-3.5 flex flex-col justify-between gap-3 transition-colors"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => setPreviewFile(file)}
+                          className="text-left group"
+                        >
+                          <div className="h-24 rounded-lg bg-[var(--bg)] border border-[var(--line)] flex items-center justify-center overflow-hidden mb-3">
+                            {file.mime_type.startsWith("image/") ? (
+                              <img
+                                src={`/api/files/${file.id}/content`}
+                                alt={file.name}
+                                className="w-full h-full object-cover"
+                              />
+                            ) : (
+                              <FileTypeIcon mime={file.mime_type} name={file.name} />
+                            )}
+                          </div>
+                          <div className="text-sm font-medium text-[var(--ink)] truncate group-hover:text-[var(--accent)]">
+                            {file.name}
+                          </div>
+                          <div className="mt-0.5 text-xs text-[var(--ink-muted)] flex items-center justify-between">
+                            <span>{formatBytes(file.size_bytes)}</span>
+                            <span>{formatRelativeDate(file.updated_at)}</span>
+                          </div>
+                        </button>
+
+                        <div className="pt-2 border-t border-[var(--line)] flex items-center justify-between">
+                          {section === "trash" ? (
+                            <div className="flex items-center gap-2 w-full justify-end">
+                              <button
+                                type="button"
+                                onClick={() => handleTrash("file", file.id, false)}
+                                className="px-2.5 py-1 rounded text-xs font-medium hover:bg-[var(--surface-muted)] flex items-center gap-1"
+                              >
+                                <RotateCcw className="w-3.5 h-3.5" /> Restore
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handlePermanentDelete("file", file.id)}
+                                className="px-2.5 py-1 rounded text-xs font-medium text-[var(--danger)] hover:bg-[var(--danger-soft)] flex items-center gap-1"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" /> Delete
+                              </button>
+                            </div>
+                          ) : (
+                            <>
+                              <div className="flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => setPreviewFile(file)}
+                                  title="Preview"
+                                  className="p-1.5 rounded-md hover:bg-[var(--surface-muted)] text-[var(--ink-muted)]"
+                                >
+                                  <Eye className="w-3.5 h-3.5" />
+                                </button>
+                                <a
+                                  href={`/api/files/${file.id}/content?download=1`}
+                                  title="Download"
+                                  className="p-1.5 rounded-md hover:bg-[var(--surface-muted)] text-[var(--ink-muted)]"
+                                >
+                                  <Download className="w-3.5 h-3.5" />
+                                </a>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setShareTarget({ type: "file", id: file.id, name: file.name })
+                                  }
+                                  title="Share"
+                                  className="p-1.5 rounded-md hover:bg-[var(--surface-muted)] text-[var(--ink-muted)]"
+                                >
+                                  <Share2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                              <div className="flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => handleToggleStar("file", file.id, file.is_starred)}
+                                  title="Star"
+                                  className="p-1.5 rounded-md hover:bg-[var(--surface-muted)]"
+                                >
+                                  <Star
+                                    className={`w-3.5 h-3.5 ${
+                                      file.is_starred ? "fill-amber-400 text-amber-500" : "text-[var(--ink-muted)]"
+                                    }`}
+                                  />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setRenameTarget({ type: "file", id: file.id, name: file.name });
+                                    setRenameValue(file.name);
+                                  }}
+                                  title="Rename"
+                                  className="p-1.5 rounded-md hover:bg-[var(--surface-muted)] text-[var(--ink-muted)]"
+                                >
+                                  <Pencil className="w-3.5 h-3.5" />
+                                </button>
+                                {file.access_role === "owner" && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleTrash("file", file.id, true)}
+                                    title="Move to trash"
+                                    className="p-1.5 rounded-md hover:bg-[var(--danger-soft)] text-[var(--ink-muted)] hover:text-[var(--danger)]"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                              </div>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
+            </div>
+          ) : (
+            <div className="bg-[var(--surface)] border border-[var(--line)] rounded-xl overflow-hidden">
+              <table className="w-full text-sm text-left">
+                <thead className="bg-[var(--bg)] border-b border-[var(--line)] text-xs text-[var(--ink-muted)]">
+                  <tr>
+                    <th className="py-2.5 px-4 font-medium">Name</th>
+                    <th className="py-2.5 px-4 font-medium hidden sm:table-cell">Size</th>
+                    <th className="py-2.5 px-4 font-medium hidden md:table-cell">Updated</th>
+                    <th className="py-2.5 px-4 font-medium text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--line)]">
+                  {folders.map((folder) => (
+                    <tr key={folder.id} className="hover:bg-[var(--bg)]">
+                      <td className="py-2.5 px-4">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (section !== "trash") {
+                              if (section !== "shared") setSection("my-drive");
+                              setCurrentFolderId(folder.id);
+                            }
+                          }}
+                          className="flex items-center gap-2.5 font-medium text-[var(--ink)] hover:text-[var(--accent)]"
+                        >
+                          <Folder className="w-4 h-4 text-[var(--accent)] fill-[var(--accent-soft)]" />
+                          <span>{folder.name}</span>
+                        </button>
+                      </td>
+                      <td className="py-2.5 px-4 text-xs text-[var(--ink-muted)] hidden sm:table-cell">Folder</td>
+                      <td className="py-2.5 px-4 text-xs text-[var(--ink-muted)] hidden md:table-cell">
+                        {formatRelativeDate(folder.updated_at)}
+                      </td>
+                      <td className="py-2.5 px-4 text-right space-x-1">
+                        {section === "trash" ? (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => handleTrash("folder", folder.id, false)}
+                              className="p-1.5 rounded hover:bg-[var(--surface-muted)]"
+                            >
+                              <RotateCcw className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handlePermanentDelete("folder", folder.id)}
+                              className="p-1.5 rounded hover:bg-[var(--danger-soft)] text-[var(--danger)]"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => setShareTarget({ type: "folder", id: folder.id, name: folder.name })}
+                              className="p-1.5 rounded hover:bg-[var(--surface-muted)] text-[var(--ink-muted)]"
+                            >
+                              <Share2 className="w-4 h-4" />
+                            </button>
+                            {folder.access_role === "owner" && (
+                              <button
+                                type="button"
+                                onClick={() => handleTrash("folder", folder.id, true)}
+                                className="p-1.5 rounded hover:bg-[var(--danger-soft)] text-[var(--ink-muted)] hover:text-[var(--danger)]"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            )}
+                          </>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                  {files.map((file) => (
+                    <tr key={file.id} className="hover:bg-[var(--bg)]">
+                      <td className="py-2.5 px-4">
+                        <button
+                          type="button"
+                          onClick={() => setPreviewFile(file)}
+                          className="flex items-center gap-2.5 font-medium text-[var(--ink)] hover:text-[var(--accent)]"
+                        >
+                          <FileTypeIcon mime={file.mime_type} name={file.name} />
+                          <span className="truncate max-w-xs sm:max-w-md">{file.name}</span>
+                        </button>
+                      </td>
+                      <td className="py-2.5 px-4 text-xs text-[var(--ink-muted)] hidden sm:table-cell">
+                        {formatBytes(file.size_bytes)}
+                      </td>
+                      <td className="py-2.5 px-4 text-xs text-[var(--ink-muted)] hidden md:table-cell">
+                        {formatRelativeDate(file.updated_at)}
+                      </td>
+                      <td className="py-2.5 px-4 text-right space-x-1">
+                        {section === "trash" ? (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => handleTrash("file", file.id, false)}
+                              className="p-1.5 rounded hover:bg-[var(--surface-muted)]"
+                            >
+                              <RotateCcw className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handlePermanentDelete("file", file.id)}
+                              className="p-1.5 rounded hover:bg-[var(--danger-soft)] text-[var(--danger)]"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </>
+                        ) : (
+                          <>
+                            <a
+                              href={`/api/files/${file.id}/content?download=1`}
+                              className="inline-block p-1.5 rounded hover:bg-[var(--surface-muted)] text-[var(--ink-muted)]"
+                            >
+                              <Download className="w-4 h-4" />
+                            </a>
+                            <button
+                              type="button"
+                              onClick={() => setShareTarget({ type: "file", id: file.id, name: file.name })}
+                              className="p-1.5 rounded hover:bg-[var(--surface-muted)] text-[var(--ink-muted)]"
+                            >
+                              <Share2 className="w-4 h-4" />
+                            </button>
+                            {file.access_role === "owner" && (
+                              <button
+                                type="button"
+                                onClick={() => handleTrash("file", file.id, true)}
+                                className="p-1.5 rounded hover:bg-[var(--danger-soft)] text-[var(--ink-muted)] hover:text-[var(--danger)]"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            )}
+                          </>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </main>
+      </div>
+
+      {/* New Folder Modal */}
+      {newFolderOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
+          onClick={() => setNewFolderOpen(false)}
+        >
+          <form
+            onSubmit={handleCreateFolder}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm bg-[var(--surface)] border border-[var(--line)] rounded-2xl p-6 shadow-xl"
+          >
+            <h3 className="text-base font-semibold mb-3">Create new folder</h3>
+            <input
+              type="text"
+              autoFocus
+              required
+              value={newFolderName}
+              onChange={(e) => setNewFolderName(e.target.value)}
+              placeholder="Folder name"
+              className="w-full px-3 py-2 text-sm rounded-lg border border-[var(--line)] mb-4"
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setNewFolderOpen(false)}
+                className="px-4 py-2 text-sm rounded-lg border border-[var(--line)] hover:bg-[var(--surface-muted)]"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="px-4 py-2 text-sm rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white font-medium"
+              >
+                Create
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Rename Modal */}
+      {renameTarget && (
+        <div
+          className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
+          onClick={() => setRenameTarget(null)}
+        >
+          <form
+            onSubmit={handleRenameSubmit}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm bg-[var(--surface)] border border-[var(--line)] rounded-2xl p-6 shadow-xl"
+          >
+            <h3 className="text-base font-semibold mb-3">Rename {renameTarget.type}</h3>
+            <input
+              type="text"
+              autoFocus
+              required
+              value={renameValue}
+              onChange={(e) => setRenameValue(e.target.value)}
+              className="w-full px-3 py-2 text-sm rounded-lg border border-[var(--line)] mb-4"
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setRenameTarget(null)}
+                className="px-4 py-2 text-sm rounded-lg border border-[var(--line)] hover:bg-[var(--surface-muted)]"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="px-4 py-2 text-sm rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white font-medium"
+              >
+                Save
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      <FilePreviewModal
+        file={previewFile}
+        onClose={() => setPreviewFile(null)}
+        onShare={(f) => setShareTarget({ type: "file", id: f.id, name: f.name })}
+      />
+
+      <ShareModal target={shareTarget} onClose={() => setShareTarget(null)} />
+
+      {toast && (
+        <div className="fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-xl bg-[#111827] text-white text-sm shadow-lg">
+          {toast}
+        </div>
+      )}
+    </div>
+  );
+}

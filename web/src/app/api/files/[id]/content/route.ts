@@ -1,0 +1,113 @@
+import fs from "node:fs";
+import { Readable } from "node:stream";
+import { NextRequest, NextResponse } from "next/server";
+import { getDb } from "@/lib/db";
+import { getRequestUser } from "@/lib/auth";
+import { getFileAccess } from "@/lib/drive";
+import { readBlobStats } from "@/lib/storage";
+import { getValidShareLink, isFileWithinFolder, isSharePasswordValid } from "@/lib/share-access";
+
+export async function GET(
+  req: NextRequest,
+  context: { params: Promise<{ id: string }> }
+) {
+  const { id } = await context.params;
+  const db = getDb();
+
+  const file = db
+    .prepare("SELECT id, name, mime_type, size_bytes, storage_key, folder_id, trashed_at FROM files WHERE id = ?")
+    .get(id) as
+    | {
+        id: string;
+        name: string;
+        mime_type: string;
+        size_bytes: number;
+        storage_key: string;
+        folder_id: string | null;
+        trashed_at: string | null;
+      }
+    | undefined;
+
+  if (!file) {
+    return NextResponse.json({ error: "File not found." }, { status: 404 });
+  }
+
+  const shareToken = req.nextUrl.searchParams.get("shareToken");
+  const sharePassword =
+    req.headers.get("x-share-password") ?? req.nextUrl.searchParams.get("sharePassword");
+
+  let authorized = false;
+  if (shareToken) {
+    const check = getValidShareLink(shareToken);
+    if ("link" in check) {
+      const { link } = check;
+      if (isSharePasswordValid(link, sharePassword) && !file.trashed_at) {
+        if (link.resource_type === "file" && link.resource_id === file.id) {
+          authorized = true;
+        } else if (link.resource_type === "folder" && isFileWithinFolder(file.folder_id, link.resource_id)) {
+          authorized = true;
+        }
+        if (authorized && req.nextUrl.searchParams.get("download") === "1") {
+          db.prepare("UPDATE share_links SET download_count = download_count + 1 WHERE id = ?").run(link.id);
+        }
+      }
+    }
+  }
+
+  if (!authorized) {
+    const user = await getRequestUser(req);
+    if (user && getFileAccess(user.id, file.id)) {
+      authorized = true;
+    }
+  }
+
+  if (!authorized) {
+    return NextResponse.json({ error: "Access denied." }, { status: 403 });
+  }
+
+  const stats = readBlobStats(file.storage_key);
+  if (!stats) {
+    return NextResponse.json({ error: "File blob missing on disk." }, { status: 404 });
+  }
+
+  const download = req.nextUrl.searchParams.get("download") === "1";
+  const encodedName = encodeURIComponent(file.name);
+  const disposition = download
+    ? `attachment; filename*=UTF-8''${encodedName}`
+    : `inline; filename*=UTF-8''${encodedName}`;
+
+  const rangeHeader = req.headers.get("range");
+  if (rangeHeader) {
+    const match = /bytes=(\d+)-(\d*)/.exec(rangeHeader);
+    if (match) {
+      const start = Number(match[1]);
+      const end = match[2] ? Math.min(Number(match[2]), stats.size - 1) : stats.size - 1;
+      if (start < stats.size && start <= end) {
+        const chunkSize = end - start + 1;
+        const stream = fs.createReadStream(stats.absPath, { start, end });
+        return new NextResponse(Readable.toWeb(stream) as ReadableStream, {
+          status: 206,
+          headers: {
+            "Content-Type": file.mime_type,
+            "Content-Range": `bytes ${start}-${end}/${stats.size}`,
+            "Accept-Ranges": "bytes",
+            "Content-Length": String(chunkSize),
+            "Content-Disposition": disposition,
+          },
+        });
+      }
+    }
+  }
+
+  const stream = fs.createReadStream(stats.absPath);
+  return new NextResponse(Readable.toWeb(stream) as ReadableStream, {
+    status: 200,
+    headers: {
+      "Content-Type": file.mime_type,
+      "Content-Length": String(stats.size),
+      "Accept-Ranges": "bytes",
+      "Content-Disposition": disposition,
+      "Cache-Control": "private, max-age=60",
+    },
+  });
+}

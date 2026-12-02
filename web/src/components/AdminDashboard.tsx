@@ -1,0 +1,675 @@
+"use client";
+
+import React, { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import {
+  Activity,
+  ArrowLeft,
+  Files,
+  HardDrive,
+  Link2,
+  Lock,
+  Plus,
+  RefreshCw,
+  Shield,
+  Trash2,
+  Users,
+  X,
+} from "lucide-react";
+import { DriveUser, formatBytes, formatRelativeDate } from "@/lib/format";
+
+interface AdminOverview {
+  metrics: {
+    totalUsers: number;
+    totalQuotaBytes: number;
+    totalFiles: number;
+    totalUsedBytes: number;
+    trashedFiles: number;
+    totalFolders: number;
+    activeLinks: number;
+    totalLinkDownloads: number;
+  };
+  breakdown: {
+    imagesBytes: number;
+    mediaBytes: number;
+    docsBytes: number;
+    otherBytes: number;
+  };
+  recentLogs: Array<{
+    id: string;
+    action: string;
+    resource_type: string;
+    resource_name: string;
+    details: string | null;
+    created_at: string;
+    user_name: string;
+    user_email: string;
+  }>;
+}
+
+interface AdminUserRow {
+  id: string;
+  email: string;
+  name: string;
+  role: "admin" | "user";
+  storage_quota_bytes: number;
+  used_bytes: number;
+  file_count: number;
+  folder_count: number;
+  created_at: string;
+}
+
+interface AdminFileRow {
+  id: string;
+  name: string;
+  mime_type: string;
+  size_bytes: number;
+  sha256: string;
+  trashed_at: string | null;
+  updated_at: string;
+  owner_name: string;
+  owner_email: string;
+}
+
+interface AdminShareRow {
+  id: string;
+  token: string;
+  resource_type: string;
+  resource_name: string;
+  permission: string;
+  has_password: number;
+  expires_at: string | null;
+  download_count: number;
+  created_at: string;
+  owner_email: string;
+}
+
+type AdminTab = "users" | "files" | "links" | "logs";
+
+export function AdminDashboard({ currentUser }: { currentUser: DriveUser }) {
+  const [tab, setTab] = useState<AdminTab>("users");
+  const [overview, setOverview] = useState<AdminOverview | null>(null);
+  const [users, setUsers] = useState<AdminUserRow[]>([]);
+  const [files, setFiles] = useState<AdminFileRow[]>([]);
+  const [shareLinks, setShareLinks] = useState<AdminShareRow[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [search, setSearch] = useState("");
+  const [toast, setToast] = useState<string | null>(null);
+
+  const [createOpen, setCreateOpen] = useState(false);
+  const [newName, setNewName] = useState("");
+  const [newEmail, setNewEmail] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [newRole, setNewRole] = useState<"user" | "admin">("user");
+  const [newQuotaGb, setNewQuotaGb] = useState("5");
+
+  function showToast(msg: string) {
+    setToast(msg);
+    setTimeout(() => setToast((curr) => (curr === msg ? null : curr)), 2800);
+  }
+
+  const loadAll = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [ovRes, usrRes, modRes] = await Promise.all([
+        fetch("/api/admin/overview"),
+        fetch("/api/admin/users"),
+        fetch("/api/admin/moderation"),
+      ]);
+      if (ovRes.ok) setOverview(await ovRes.json());
+      if (usrRes.ok) {
+        const d = await usrRes.json();
+        setUsers(d.users ?? []);
+      }
+      if (modRes.ok) {
+        const d = await modRes.json();
+        setFiles(d.files ?? []);
+        setShareLinks(d.shareLinks ?? []);
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadAll();
+  }, [loadAll]);
+
+  async function handleCreateUser(e: React.FormEvent) {
+    e.preventDefault();
+    const res = await fetch("/api/admin/users", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: newName,
+        email: newEmail,
+        password: newPassword,
+        role: newRole,
+        quotaGb: Number(newQuotaGb) || 5,
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      showToast(data.error ?? "Failed to create user.");
+      return;
+    }
+    setCreateOpen(false);
+    setNewName("");
+    setNewEmail("");
+    setNewPassword("");
+    setNewQuotaGb("5");
+    showToast("User account created.");
+    loadAll();
+  }
+
+  async function handleUpdateUser(id: string, patch: { role?: "admin" | "user"; quotaGb?: number }) {
+    const res = await fetch(`/api/admin/users/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(patch),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      showToast(data.error ?? "Update failed.");
+      return;
+    }
+    showToast("Account updated.");
+    loadAll();
+  }
+
+  async function handleDeleteUser(id: string, email: string) {
+    const res = await fetch(`/api/admin/users/${id}`, { method: "DELETE" });
+    const data = await res.json();
+    if (!res.ok) {
+      showToast(data.error ?? "Delete failed.");
+      return;
+    }
+    showToast(`Deleted ${email}.`);
+    loadAll();
+  }
+
+  async function handlePurgeFile(fileId: string, name: string) {
+    const res = await fetch(`/api/admin/moderation?fileId=${fileId}`, { method: "DELETE" });
+    if (res.ok) {
+      showToast(`Purged ${name}.`);
+      loadAll();
+    }
+  }
+
+  async function handleRevokeLink(linkId: string) {
+    const res = await fetch(`/api/admin/moderation?linkId=${linkId}`, { method: "DELETE" });
+    if (res.ok) {
+      showToast("Share link revoked.");
+      loadAll();
+    }
+  }
+
+  const filteredUsers = users.filter(
+    (u) =>
+      u.email.toLowerCase().includes(search.toLowerCase()) ||
+      u.name.toLowerCase().includes(search.toLowerCase())
+  );
+  const filteredFiles = files.filter(
+    (f) =>
+      f.name.toLowerCase().includes(search.toLowerCase()) ||
+      f.owner_email.toLowerCase().includes(search.toLowerCase())
+  );
+
+  const metrics = overview?.metrics;
+  const breakdown = overview?.breakdown;
+  const totalUsed = Math.max(metrics?.totalUsedBytes ?? 0, 1);
+
+  return (
+    <div className="min-h-screen bg-[var(--bg)] text-[var(--ink)]">
+      <header className="h-16 bg-[var(--surface)] border-b border-[var(--line)] px-4 sm:px-8 flex items-center justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <Link
+            href="/"
+            className="px-3 py-1.5 rounded-lg border border-[var(--line)] bg-[var(--surface)] hover:bg-[var(--surface-muted)] text-xs font-medium flex items-center gap-1.5"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>Back to Drive</span>
+          </Link>
+          <div className="flex items-center gap-2">
+            <Shield className="w-4 h-4 text-[var(--accent)]" />
+            <span className="font-semibold text-base">Admin Panel</span>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={loadAll}
+            className="px-3 py-1.5 rounded-lg border border-[var(--line)] bg-[var(--surface)] hover:bg-[var(--surface-muted)] text-xs font-medium flex items-center gap-1.5"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            <span>Refresh</span>
+          </button>
+          <span className="hidden sm:inline-block text-xs text-[var(--ink-muted)]">
+            {currentUser.email}
+          </span>
+        </div>
+      </header>
+
+      <main className="max-w-7xl mx-auto p-4 sm:p-8 space-y-6">
+        {/* Overview KPIs */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="bg-[var(--surface)] border border-[var(--line)] rounded-xl p-4">
+            <div className="flex items-center justify-between text-xs text-[var(--ink-muted)]">
+              <span>Accounts</span>
+              <Users className="w-4 h-4 text-[var(--accent)]" />
+            </div>
+            <div className="mt-2 text-2xl font-semibold">{metrics?.totalUsers ?? 0}</div>
+            <div className="mt-1 text-xs text-[var(--ink-muted)]">
+              {users.filter((u) => u.role === "admin").length} admin
+            </div>
+          </div>
+
+          <div className="bg-[var(--surface)] border border-[var(--line)] rounded-xl p-4">
+            <div className="flex items-center justify-between text-xs text-[var(--ink-muted)]">
+              <span>Storage Used</span>
+              <HardDrive className="w-4 h-4 text-[var(--accent)]" />
+            </div>
+            <div className="mt-2 text-2xl font-semibold">{formatBytes(metrics?.totalUsedBytes ?? 0)}</div>
+            <div className="mt-1 text-xs text-[var(--ink-muted)]">
+              of {formatBytes(metrics?.totalQuotaBytes ?? 0)} allocated
+            </div>
+          </div>
+
+          <div className="bg-[var(--surface)] border border-[var(--line)] rounded-xl p-4">
+            <div className="flex items-center justify-between text-xs text-[var(--ink-muted)]">
+              <span>Files &amp; Folders</span>
+              <Files className="w-4 h-4 text-[var(--accent)]" />
+            </div>
+            <div className="mt-2 text-2xl font-semibold">{metrics?.totalFiles ?? 0} files</div>
+            <div className="mt-1 text-xs text-[var(--ink-muted)]">
+              {metrics?.totalFolders ?? 0} active folders · {metrics?.trashedFiles ?? 0} trashed
+            </div>
+          </div>
+
+          <div className="bg-[var(--surface)] border border-[var(--line)] rounded-xl p-4">
+            <div className="flex items-center justify-between text-xs text-[var(--ink-muted)]">
+              <span>Public Share Links</span>
+              <Link2 className="w-4 h-4 text-[var(--accent)]" />
+            </div>
+            <div className="mt-2 text-2xl font-semibold">{metrics?.activeLinks ?? 0}</div>
+            <div className="mt-1 text-xs text-[var(--ink-muted)]">
+              {metrics?.totalLinkDownloads ?? 0} total downloads
+            </div>
+          </div>
+        </div>
+
+        {/* Storage Breakdown */}
+        {breakdown && (
+          <div className="bg-[var(--surface)] border border-[var(--line)] rounded-xl p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <span className="text-sm font-semibold">Storage by File Category</span>
+              <div className="flex flex-wrap gap-4 text-xs text-[var(--ink-muted)]">
+                <span>Documents &amp; Code: {formatBytes(breakdown.docsBytes)}</span>
+                <span>Images: {formatBytes(breakdown.imagesBytes)}</span>
+                <span>Media: {formatBytes(breakdown.mediaBytes)}</span>
+                <span>Other: {formatBytes(breakdown.otherBytes)}</span>
+              </div>
+            </div>
+            <div className="h-2.5 rounded-full bg-[var(--surface-muted)] overflow-hidden flex">
+              <div
+                style={{ width: `${(breakdown.docsBytes / totalUsed) * 100}%` }}
+                className="bg-[#0f52ba]"
+              />
+              <div
+                style={{ width: `${(breakdown.imagesBytes / totalUsed) * 100}%` }}
+                className="bg-[#0f766e]"
+              />
+              <div
+                style={{ width: `${(breakdown.mediaBytes / totalUsed) * 100}%` }}
+                className="bg-[#b45309]"
+              />
+              <div
+                style={{ width: `${(breakdown.otherBytes / totalUsed) * 100}%` }}
+                className="bg-[#64748b]"
+              />
+            </div>
+          </div>
+        )}
+
+        {/* Controls & Tabs */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex flex-wrap gap-1.5 bg-[var(--surface)] p-1 rounded-xl border border-[var(--line)]">
+            {[
+              { id: "users" as const, label: `Users (${users.length})` },
+              { id: "files" as const, label: `Files (${files.length})` },
+              { id: "links" as const, label: `Share Links (${shareLinks.length})` },
+              { id: "logs" as const, label: "Audit Log" },
+            ].map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setTab(item.id)}
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-medium transition-colors ${
+                  tab === item.id
+                    ? "bg-[var(--accent)] text-white"
+                    : "text-[var(--ink-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--ink)]"
+                }`}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex items-center gap-2">
+            {(tab === "users" || tab === "files") && (
+              <input
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder={tab === "users" ? "Filter users..." : "Filter files or owner..."}
+                className="px-3 py-2 text-xs rounded-lg border border-[var(--line)] bg-[var(--surface)] w-56"
+              />
+            )}
+            {tab === "users" && (
+              <button
+                type="button"
+                onClick={() => setCreateOpen(true)}
+                className="px-3.5 py-2 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-medium flex items-center gap-1.5"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Add user</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Tab Body */}
+        {loading && !overview ? (
+          <div className="py-16 text-center text-sm text-[var(--ink-muted)]">Loading admin telemetry...</div>
+        ) : tab === "users" ? (
+          <div className="bg-[var(--surface)] border border-[var(--line)] rounded-xl overflow-x-auto">
+            <table className="w-full text-sm text-left">
+              <thead className="bg-[var(--bg)] border-b border-[var(--line)] text-xs text-[var(--ink-muted)]">
+                <tr>
+                  <th className="py-3 px-4 font-medium">User</th>
+                  <th className="py-3 px-4 font-medium">Role</th>
+                  <th className="py-3 px-4 font-medium">Storage Usage</th>
+                  <th className="py-3 px-4 font-medium">Quota</th>
+                  <th className="py-3 px-4 font-medium text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--line)]">
+                {filteredUsers.map((u) => {
+                  const quotaGb = Math.max(1, Math.round(u.storage_quota_bytes / (1024 * 1024 * 1024)));
+                  return (
+                    <tr key={u.id} className="hover:bg-[var(--bg)]">
+                      <td className="py-3 px-4">
+                        <div className="font-medium text-[var(--ink)]">{u.name}</div>
+                        <div className="text-xs text-[var(--ink-muted)]">{u.email}</div>
+                      </td>
+                      <td className="py-3 px-4">
+                        <select
+                          value={u.role}
+                          disabled={u.id === currentUser.id}
+                          onChange={(e) =>
+                            handleUpdateUser(u.id, { role: e.target.value as "admin" | "user" })
+                          }
+                          className="px-2.5 py-1 text-xs rounded-md border border-[var(--line)] bg-[var(--surface)] disabled:opacity-60"
+                        >
+                          <option value="user">User</option>
+                          <option value="admin">Admin</option>
+                        </select>
+                      </td>
+                      <td className="py-3 px-4 text-xs text-[var(--ink-muted)]">
+                        {formatBytes(u.used_bytes)} · {u.file_count} files · {u.folder_count} folders
+                      </td>
+                      <td className="py-3 px-4">
+                        <select
+                          value={String(quotaGb)}
+                          onChange={(e) => handleUpdateUser(u.id, { quotaGb: Number(e.target.value) })}
+                          className="px-2.5 py-1 text-xs rounded-md border border-[var(--line)] bg-[var(--surface)]"
+                        >
+                          <option value="1">1 GB</option>
+                          <option value="5">5 GB</option>
+                          <option value="25">25 GB</option>
+                          <option value="100">100 GB</option>
+                          <option value="500">500 GB</option>
+                        </select>
+                      </td>
+                      <td className="py-3 px-4 text-right">
+                        <button
+                          type="button"
+                          disabled={u.id === currentUser.id}
+                          onClick={() => handleDeleteUser(u.id, u.email)}
+                          title={u.id === currentUser.id ? "Cannot delete active admin" : "Delete user"}
+                          className="p-1.5 rounded-md hover:bg-[var(--danger-soft)] text-[var(--ink-muted)] hover:text-[var(--danger)] disabled:opacity-30"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        ) : tab === "files" ? (
+          <div className="bg-[var(--surface)] border border-[var(--line)] rounded-xl overflow-x-auto">
+            <table className="w-full text-sm text-left">
+              <thead className="bg-[var(--bg)] border-b border-[var(--line)] text-xs text-[var(--ink-muted)]">
+                <tr>
+                  <th className="py-3 px-4 font-medium">File</th>
+                  <th className="py-3 px-4 font-medium">Owner</th>
+                  <th className="py-3 px-4 font-medium">Size</th>
+                  <th className="py-3 px-4 font-medium">Status</th>
+                  <th className="py-3 px-4 font-medium text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--line)]">
+                {filteredFiles.map((f) => (
+                  <tr key={f.id} className="hover:bg-[var(--bg)]">
+                    <td className="py-3 px-4">
+                      <div className="font-medium text-[var(--ink)]">{f.name}</div>
+                      <div className="text-xs text-[var(--ink-muted)]">{f.mime_type}</div>
+                    </td>
+                    <td className="py-3 px-4 text-xs text-[var(--ink-muted)]">{f.owner_email}</td>
+                    <td className="py-3 px-4 text-xs text-[var(--ink-muted)]">{formatBytes(f.size_bytes)}</td>
+                    <td className="py-3 px-4 text-xs">
+                      {f.trashed_at ? (
+                        <span className="px-2 py-0.5 rounded bg-[var(--danger-soft)] text-[var(--danger)]">
+                          Trashed
+                        </span>
+                      ) : (
+                        <span className="px-2 py-0.5 rounded bg-[var(--success-soft)] text-[var(--success)]">
+                          Active
+                        </span>
+                      )}
+                    </td>
+                    <td className="py-3 px-4 text-right">
+                      <button
+                        type="button"
+                        onClick={() => handlePurgeFile(f.id, f.name)}
+                        title="Purge file"
+                        className="p-1.5 rounded-md hover:bg-[var(--danger-soft)] text-[var(--ink-muted)] hover:text-[var(--danger)]"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+                {filteredFiles.length === 0 && (
+                  <tr>
+                    <td colSpan={5} className="py-8 text-center text-sm text-[var(--ink-muted)]">
+                      No matching files found.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        ) : tab === "links" ? (
+          <div className="bg-[var(--surface)] border border-[var(--line)] rounded-xl overflow-x-auto">
+            <table className="w-full text-sm text-left">
+              <thead className="bg-[var(--bg)] border-b border-[var(--line)] text-xs text-[var(--ink-muted)]">
+                <tr>
+                  <th className="py-3 px-4 font-medium">Resource</th>
+                  <th className="py-3 px-4 font-medium">Owner</th>
+                  <th className="py-3 px-4 font-medium">Security</th>
+                  <th className="py-3 px-4 font-medium">Downloads</th>
+                  <th className="py-3 px-4 font-medium text-right">Revoke</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--line)]">
+                {shareLinks.map((link) => (
+                  <tr key={link.id} className="hover:bg-[var(--bg)]">
+                    <td className="py-3 px-4">
+                      <div className="font-medium text-[var(--ink)]">{link.resource_name}</div>
+                      <Link
+                        href={`/s/${link.token}`}
+                        className="text-xs font-mono text-[var(--accent)] hover:underline"
+                      >
+                        /s/{link.token}
+                      </Link>
+                    </td>
+                    <td className="py-3 px-4 text-xs text-[var(--ink-muted)]">{link.owner_email}</td>
+                    <td className="py-3 px-4 text-xs text-[var(--ink-muted)]">
+                      <span className="capitalize">{link.permission}</span>
+                      {link.has_password === 1 && (
+                        <span className="inline-flex items-center gap-1 ml-2 text-[var(--warning)]">
+                          <Lock className="w-3 h-3" /> Protected
+                        </span>
+                      )}
+                    </td>
+                    <td className="py-3 px-4 text-xs text-[var(--ink-muted)]">{link.download_count}</td>
+                    <td className="py-3 px-4 text-right">
+                      <button
+                        type="button"
+                        onClick={() => handleRevokeLink(link.id)}
+                        className="p-1.5 rounded-md hover:bg-[var(--danger-soft)] text-[var(--ink-muted)] hover:text-[var(--danger)]"
+                        title="Revoke link"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+                {shareLinks.length === 0 && (
+                  <tr>
+                    <td colSpan={5} className="py-8 text-center text-sm text-[var(--ink-muted)]">
+                      No active public share links.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <div className="bg-[var(--surface)] border border-[var(--line)] rounded-xl divide-y divide-[var(--line)]">
+            {(overview?.recentLogs ?? []).map((log) => (
+              <div key={log.id} className="px-4 py-3 flex items-center justify-between gap-4 text-sm">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <Activity className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
+                    <span className="font-medium">{log.user_email}</span>
+                    <span className="text-[var(--ink-muted)] capitalize">{log.action.replace(/_/g, " ")}</span>
+                    <span className="font-medium truncate">{log.resource_name}</span>
+                  </div>
+                  {log.details && <div className="text-xs text-[var(--ink-muted)] mt-0.5 ml-5">{log.details}</div>}
+                </div>
+                <span className="text-xs text-[var(--ink-muted)] shrink-0">
+                  {formatRelativeDate(log.created_at)}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+      </main>
+
+      {createOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
+          onClick={() => setCreateOpen(false)}
+        >
+          <form
+            onSubmit={handleCreateUser}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md bg-[var(--surface)] border border-[var(--line)] rounded-2xl p-6 shadow-xl space-y-3"
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-semibold">Provision User Account</h2>
+              <button
+                type="button"
+                onClick={() => setCreateOpen(false)}
+                className="p-1.5 rounded-lg hover:bg-[var(--surface-muted)]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <input
+              type="text"
+              required
+              placeholder="Full name"
+              value={newName}
+              onChange={(e) => setNewName(e.target.value)}
+              className="w-full px-3 py-2 text-sm rounded-lg border border-[var(--line)]"
+            />
+            <input
+              type="email"
+              required
+              placeholder="Email address"
+              value={newEmail}
+              onChange={(e) => setNewEmail(e.target.value)}
+              className="w-full px-3 py-2 text-sm rounded-lg border border-[var(--line)]"
+            />
+            <input
+              type="password"
+              required
+              minLength={6}
+              placeholder="Password (min 6 chars)"
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+              className="w-full px-3 py-2 text-sm rounded-lg border border-[var(--line)]"
+            />
+            <div className="grid grid-cols-2 gap-2">
+              <select
+                value={newRole}
+                onChange={(e) => setNewRole(e.target.value as "user" | "admin")}
+                className="px-3 py-2 text-sm rounded-lg border border-[var(--line)] bg-[var(--surface)]"
+              >
+                <option value="user">Standard User</option>
+                <option value="admin">Admin</option>
+              </select>
+              <select
+                value={newQuotaGb}
+                onChange={(e) => setNewQuotaGb(e.target.value)}
+                className="px-3 py-2 text-sm rounded-lg border border-[var(--line)] bg-[var(--surface)]"
+              >
+                <option value="1">1 GB Quota</option>
+                <option value="5">5 GB Quota</option>
+                <option value="25">25 GB Quota</option>
+                <option value="100">100 GB Quota</option>
+              </select>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setCreateOpen(false)}
+                className="px-4 py-2 text-sm rounded-lg border border-[var(--line)]"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="px-4 py-2 text-sm rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white font-medium"
+              >
+                Create User
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {toast && (
+        <div className="fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-xl bg-[#111827] text-white text-sm shadow-lg">
+          {toast}
+        </div>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,17 @@
+{
+  "expo": {
+    "name": "f0undr Drive",
+    "slug": "f0undr-drive",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "scheme": "f0undrdrive",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.f0undr.drive"
+    },
+    "android": {
+      "package": "com.f0undr.drive"
+    }
+  }
+}
