@@ -326,7 +326,6 @@ export function AdminDashboard({ currentUser }: { currentUser: DriveUser }) {
       </header>
 
       <main className="max-w-7xl mx-auto p-4 sm:p-8 space-y-6">
-        {/* Overview KPIs */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <div className="bg-[var(--surface)] border border-[var(--line)] rounded-xl p-4">
             <div className="flex items-center justify-between text-xs text-[var(--ink-muted)]">
@@ -373,7 +372,6 @@ export function AdminDashboard({ currentUser }: { currentUser: DriveUser }) {
           </div>
         </div>
 
-        {/* Storage Breakdown */}
         {breakdown && (
           <div className="bg-[var(--surface)] border border-[var(--line)] rounded-xl p-4">
             <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
@@ -394,7 +392,6 @@ export function AdminDashboard({ currentUser }: { currentUser: DriveUser }) {
           </div>
         )}
 
-        {/* Controls & Tabs */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex flex-wrap gap-1.5 bg-[var(--surface)] p-1 rounded-xl border border-[var(--line)]">
             {[
@@ -441,7 +438,6 @@ export function AdminDashboard({ currentUser }: { currentUser: DriveUser }) {
           </div>
         </div>
 
-        {/* Tab Body */}
         {loading && !overview ? (
           <div className="py-16 text-center text-sm text-[var(--ink-muted)]">Loading admin telemetry...</div>
         ) : tab === "users" ? (
@@ -668,7 +664,6 @@ export function AdminDashboard({ currentUser }: { currentUser: DriveUser }) {
         )}
       </main>
 
-      {/* User Inspector Modal */}
       {(inspectedUser || loadingInspector) && (
         <div
           className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"

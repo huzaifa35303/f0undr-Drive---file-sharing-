@@ -14,7 +14,7 @@ export function CookieBanner() {
       const saved = window.localStorage.getItem(CONSENT_KEY);
       if (!saved) setVisible(true);
     } catch {
-      // Ignore storage access errors
+      return;
     }
   }, []);
 
@@ -22,7 +22,8 @@ export function CookieBanner() {
     try {
       window.localStorage.setItem(CONSENT_KEY, JSON.stringify({ choice, savedAt: new Date().toISOString() }));
     } catch {
-      // Ignore storage errors
+      setVisible(false);
+      return;
     }
     setVisible(false);
   }

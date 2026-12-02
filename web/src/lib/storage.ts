@@ -3,9 +3,6 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { BLOBS_DIR } from "./db";
 
-/**
- * Resolves a storage key inside BLOBS_DIR while blocking path traversal.
- */
 export function resolveBlobPath(storageKey: string): string {
   const resolved = path.resolve(BLOBS_DIR, storageKey);
   const rootWithSep = BLOBS_DIR.endsWith(path.sep) ? BLOBS_DIR : `${BLOBS_DIR}${path.sep}`;
@@ -45,7 +42,7 @@ export function deleteBlob(storageKey: string): void {
       fs.unlinkSync(absPath);
     }
   } catch {
-    // Ignore missing/invalid blob cleanup errors
+    return;
   }
 }
 

@@ -75,9 +75,6 @@ export function getUserStorageUsage(userId: string): { usedBytes: number; quotaB
   };
 }
 
-/**
- * Checks if a user has access to a folder directly or via ancestor folder share.
- */
 export function getFolderAccess(userId: string, folderId: string): "owner" | SharePermission | null {
   const db = getDb();
   let currentId: string | null = folderId;

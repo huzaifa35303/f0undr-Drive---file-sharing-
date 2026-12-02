@@ -111,7 +111,6 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: true, sharedWith: recipient, permission }, { status: 201 });
   }
 
-  // Public link creation
   const token = crypto.randomBytes(12).toString("base64url");
   const id = crypto.randomUUID();
   const now = new Date();

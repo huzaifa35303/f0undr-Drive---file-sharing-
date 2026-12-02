@@ -406,7 +406,6 @@ export function DriveWorkspace({ user, initialUsage, onLogout, onUserDeleted }: 
         />
       )}
 
-      {/* Sidebar */}
       <aside
         aria-label="Primary Drive Navigation"
         className={`fixed lg:static inset-y-0 left-0 z-40 w-64 bg-[var(--surface)] border-r border-[var(--line)] flex flex-col justify-between p-4 transition-transform duration-200 ${
@@ -573,7 +572,6 @@ export function DriveWorkspace({ user, initialUsage, onLogout, onUserDeleted }: 
         </div>
       </aside>
 
-      {/* Main Content */}
       <div className="flex-1 flex flex-col min-w-0">
         <header className="h-16 bg-[var(--surface)] border-b border-[var(--line)] px-4 sm:px-6 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 flex-1 min-w-0">
@@ -1197,7 +1195,6 @@ export function DriveWorkspace({ user, initialUsage, onLogout, onUserDeleted }: 
         <LegalFooter />
       </div>
 
-      {/* New Folder Modal */}
       {newFolderOpen && (
         <div
           className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
@@ -1237,7 +1234,6 @@ export function DriveWorkspace({ user, initialUsage, onLogout, onUserDeleted }: 
         </div>
       )}
 
-      {/* Rename Modal */}
       {renameTarget && (
         <div
           className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"

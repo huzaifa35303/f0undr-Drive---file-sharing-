@@ -123,7 +123,6 @@ export async function GET(req: NextRequest) {
         .all(user.id);
     }
   } else {
-    // my-drive
     if (folderId) {
       const access = getFolderAccess(user.id, folderId);
       if (!access) {

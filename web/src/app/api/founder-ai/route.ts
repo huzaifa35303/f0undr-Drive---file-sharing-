@@ -24,7 +24,7 @@ function parseSseOrText(raw: string): string {
         assembled = parsed.answer;
       }
     } catch {
-      // Ignore malformed SSE lines
+      continue;
     }
   }
   return assembled.trim();
@@ -93,7 +93,8 @@ export async function POST(req: NextRequest) {
 
   logSystemEvent(user.id, "founder_ai_query", `Asked f0undr AI: "${question.slice(0, 80)}"`);
 
-  // Optional bridge to self-hosted f0undr AI server if configured by operator
+  let reply = "";
+
   const externalAiUrl = process.env.FOUNDR_AI_URL;
   if (externalAiUrl) {
     try {
@@ -117,35 +118,27 @@ export async function POST(req: NextRequest) {
         }
       }
     } catch {
-      // Fall back cleanly to built-in f0undr Drive assistant
+      reply = "";
     }
   }
 
   const firstName = user.name.split(/\s+/)[0] || "there";
   const qLower = question.toLowerCase();
-  let reply = "";
 
-  // 1. Profanity / hostility handling (calm, poised, professional)
   if (/\b(fuck|shit|bitch|asshole|idiot|stupid|dumb|wtf)\b/i.test(question)) {
     reply =
       "I'm here to help whenever you're ready. Let me know if you need to find a file, check your storage quota, inspect share links, or manage your f0undr Drive workspace.";
-  }
-  // 2. Greetings & conversational small talk
-  else if (/^(hi|hey|hello|helo|yo|sup|salam|assalam|good\s+(morning|afternoon|evening)|how\s+are\s+you)\b[!.? ]*$/i.test(question)) {
+  } else if (/^(hi|hey|hello|helo|yo|sup|salam|assalam|good\s+(morning|afternoon|evening)|how\s+are\s+you)\b[!.? ]*$/i.test(question)) {
     reply = `Hi ${firstName}! How can I help with your Drive today? You currently have ${files.length} ${files.length === 1 ? "file" : "files"} and ${folders.length} ${folders.length === 1 ? "folder" : "folders"} (${formatBytes(usage.usedBytes)} used).`;
   } else if (/^(thanks|thank you|thx|ok|okay|cool|nice|great|bye)\b[!.? ]*$/i.test(question)) {
     reply = "Happy to help. Let me know if you need anything else in your Drive.";
   } else if (/\b(who are you|what are you|your name|about you)\b/i.test(question)) {
     reply =
       "I'm f0undr AI, your built-in workspace assistant for f0undr Drive by f0undr Team. I can search your files and folders, summarize text documents, check storage usage, and review active share links.";
-  }
-  // 3. Storage & quota
-  else if (/\b(storage|quota|space|usage|gb|mb|size|capacity)\b/i.test(question)) {
+  } else if (/\b(storage|quota|space|usage|gb|mb|size|capacity)\b/i.test(question)) {
     const pct = Math.round((usage.usedBytes / Math.max(usage.quotaBytes, 1)) * 100);
     reply = `You are using **${formatBytes(usage.usedBytes)}** of your **${formatBytes(usage.quotaBytes)}** quota (${pct}%) across ${usage.fileCount} active ${usage.fileCount === 1 ? "file" : "files"} and ${folders.length} ${folders.length === 1 ? "folder" : "folders"}${trashedCount > 0 ? ` (${trashedCount} in Trash)` : ""}.`;
-  }
-  // 4. Share links
-  else if (/\b(share|shared|link|links|public)\b/i.test(question)) {
+  } else if (/\b(share|shared|link|links|public)\b/i.test(question)) {
     if (shareLinks.length === 0) {
       reply =
         "You have no active public share links right now. Click the Share button on any file or folder to generate a link with optional password protection or expiry.";
@@ -158,9 +151,7 @@ export async function POST(req: NextRequest) {
         );
       reply = `Active public share links (${shareLinks.length}):\n${lines.join("\n")}`;
     }
-  }
-  // 5. f0undr Team contact & support
-  else if (/\b(founder|f0undr|team|contact|support|email|whatsapp|discord|help)\b/i.test(question)) {
+  } else if (/\b(founder|f0undr|team|contact|support|email|whatsapp|discord|help)\b/i.test(question)) {
     reply = [
       "**f0undr Drive** (`https://drive.f0undrteam.site`) is operated by **f0undr Team (f0undr)**:",
       "- Website: https://f0undrteam.site",
@@ -169,14 +160,10 @@ export async function POST(req: NextRequest) {
       "- Discord: king_huzaifa001",
       "- Order Portal: https://order.f0undrteam.site/",
     ].join("\n");
-  }
-  // 6. Legal & privacy
-  else if (/\b(privacy|terms|refund|cookie|delete|legal|unsubscribe)\b/i.test(question)) {
+  } else if (/\b(privacy|terms|refund|cookie|delete|legal|unsubscribe)\b/i.test(question)) {
     reply =
       "Legal policies are linked in the footer (`/privacy`, `/terms`, `/refund`, `/cookie-policy`). You can manage email preferences at `/unsubscribe` or delete your account and stored data under **Account & Privacy** in the sidebar.";
-  }
-  // 7. Read / summarize a matching text file
-  else if (/\b(read|summarize|summary|open|content|inside)\b/i.test(question)) {
+  } else if (/\b(read|summarize|summary|open|content|inside)\b/i.test(question)) {
     const targetFile = files.find((f) =>
       question
         .toLowerCase()
@@ -201,7 +188,6 @@ export async function POST(req: NextRequest) {
               .join(", ")}.`;
     }
   } else {
-    // 8. Search files & folders by query tokens
     const tokens = qLower.split(/\s+/).filter((t) => t.length > 1);
     const matchedFiles = files.filter(
       (f) =>
