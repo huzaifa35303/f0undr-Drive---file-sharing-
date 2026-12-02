@@ -92,7 +92,7 @@ export function AuthScreen({ hasUsers, onAuthenticated }: AuthScreenProps) {
           </div>
 
           <p className="text-xs text-[var(--ink-muted)]">
-            f0undr Team · https://f0undrteam.site · huzaifa.f0undr@gmail.com
+            drive.f0undrteam.site · f0undr Team · huzaifa.f0undr@gmail.com
           </p>
         </div>
 

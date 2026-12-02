@@ -162,7 +162,7 @@ export async function POST(req: NextRequest) {
   // 5. f0undr Team contact & support
   else if (/\b(founder|f0undr|team|contact|support|email|whatsapp|discord|help)\b/i.test(question)) {
     reply = [
-      "**f0undr Drive** is operated by **f0undr Team (f0undr)**:",
+      "**f0undr Drive** (`https://drive.f0undrteam.site`) is operated by **f0undr Team (f0undr)**:",
       "- Website: https://f0undrteam.site",
       "- Email: huzaifa.f0undr@gmail.com",
       "- WhatsApp / Phone: +92 344 6789261",

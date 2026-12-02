@@ -6,7 +6,11 @@ export function LegalFooter() {
     <footer className="border-t border-[var(--line)] bg-[var(--surface)] px-4 sm:px-8 py-5 text-xs text-[var(--ink-muted)]">
       <div className="max-w-7xl mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <span className="font-semibold text-[var(--ink)]">f0undr Drive</span> by{" "}
+          <span className="font-semibold text-[var(--ink)]">f0undr Drive</span> (
+          <a href="https://drive.f0undrteam.site" className="hover:underline">
+            drive.f0undrteam.site
+          </a>
+          ) by{" "}
           <a
             href="https://f0undrteam.site"
             target="_blank"
