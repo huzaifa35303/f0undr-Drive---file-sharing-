@@ -2,28 +2,26 @@ import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { getValidShareLink, isFileWithinFolder, isSharePasswordValid, ShareLinkRow } from "@/lib/share-access";
 
-function buildUnlockedPayload(link: ShareLinkRow, subfolderId: string | null) {
-  const db = getDb();
-  const owner = db.prepare("SELECT name, email FROM users WHERE id = ?").get(link.owner_id) as
-    | { name: string; email: string }
-    | undefined;
+async function buildUnlockedPayload(link: ShareLinkRow, subfolderId: string | null) {
+  const db = await getDb();
+  const owner = await db.queryOne<{ name: string; email: string }>(
+    "SELECT name, email FROM users WHERE id = ?",
+    [link.owner_id]
+  );
 
   if (link.resource_type === "file") {
-    const file = db
-      .prepare(
-        "SELECT id, name, mime_type, size_bytes, created_at, updated_at, trashed_at FROM files WHERE id = ?"
-      )
-      .get(link.resource_id) as
-      | {
-          id: string;
-          name: string;
-          mime_type: string;
-          size_bytes: number;
-          created_at: string;
-          updated_at: string;
-          trashed_at: string | null;
-        }
-      | undefined;
+    const file = await db.queryOne<{
+      id: string;
+      name: string;
+      mime_type: string;
+      size_bytes: number;
+      created_at: string;
+      updated_at: string;
+      trashed_at: string | null;
+    }>(
+      "SELECT id, name, mime_type, size_bytes, created_at, updated_at, trashed_at FROM files WHERE id = ?",
+      [link.resource_id]
+    );
 
     if (!file || file.trashed_at) {
       return { error: "Shared file is no longer available.", status: 404 as const };
@@ -41,28 +39,30 @@ function buildUnlockedPayload(link: ShareLinkRow, subfolderId: string | null) {
     };
   }
 
-  const rootFolder = db
-    .prepare("SELECT id, name, trashed_at, updated_at FROM folders WHERE id = ?")
-    .get(link.resource_id) as
-    | { id: string; name: string; trashed_at: string | null; updated_at: string }
-    | undefined;
+  const rootFolder = await db.queryOne<{
+    id: string;
+    name: string;
+    trashed_at: string | null;
+    updated_at: string;
+  }>("SELECT id, name, trashed_at, updated_at FROM folders WHERE id = ?", [link.resource_id]);
+
   if (!rootFolder || rootFolder.trashed_at) {
     return { error: "Shared folder is no longer available.", status: 404 as const };
   }
 
   const activeFolderId =
-    subfolderId && isFileWithinFolder(subfolderId, rootFolder.id) ? subfolderId : rootFolder.id;
+    subfolderId && (await isFileWithinFolder(subfolderId, rootFolder.id))
+      ? subfolderId
+      : rootFolder.id;
 
-  const folders = db
-    .prepare(
-      "SELECT id, name, updated_at FROM folders WHERE parent_id = ? AND trashed_at IS NULL ORDER BY name COLLATE NOCASE ASC"
-    )
-    .all(activeFolderId);
-  const files = db
-    .prepare(
-      "SELECT id, name, mime_type, size_bytes, updated_at FROM files WHERE folder_id = ? AND trashed_at IS NULL ORDER BY updated_at DESC"
-    )
-    .all(activeFolderId);
+  const folders = await db.queryAll(
+    "SELECT id, name, updated_at FROM folders WHERE parent_id = ? AND trashed_at IS NULL ORDER BY LOWER(name) ASC",
+    [activeFolderId]
+  );
+  const files = await db.queryAll(
+    "SELECT id, name, mime_type, size_bytes, updated_at FROM files WHERE folder_id = ? AND trashed_at IS NULL ORDER BY updated_at DESC",
+    [activeFolderId]
+  );
 
   return {
     status: 200 as const,
@@ -85,7 +85,7 @@ export async function GET(
   context: { params: Promise<{ token: string }> }
 ) {
   const { token } = await context.params;
-  const check = getValidShareLink(token);
+  const check = await getValidShareLink(token);
   if ("error" in check) {
     return NextResponse.json({ error: check.error }, { status: check.status });
   }
@@ -101,7 +101,7 @@ export async function GET(
   }
 
   const subfolderId = req.nextUrl.searchParams.get("folderId");
-  const result = buildUnlockedPayload(link, subfolderId);
+  const result = await buildUnlockedPayload(link, subfolderId);
   if ("error" in result) {
     return NextResponse.json({ error: result.error }, { status: result.status });
   }
@@ -113,7 +113,7 @@ export async function POST(
   context: { params: Promise<{ token: string }> }
 ) {
   const { token } = await context.params;
-  const check = getValidShareLink(token);
+  const check = await getValidShareLink(token);
   if ("error" in check) {
     return NextResponse.json({ error: check.error }, { status: check.status });
   }
@@ -123,7 +123,7 @@ export async function POST(
     return NextResponse.json({ error: "Incorrect share password." }, { status: 401 });
   }
 
-  const result = buildUnlockedPayload(check.link, body.folderId ?? null);
+  const result = await buildUnlockedPayload(check.link, body.folderId ?? null);
   if ("error" in result) {
     return NextResponse.json({ error: result.error }, { status: result.status });
   }

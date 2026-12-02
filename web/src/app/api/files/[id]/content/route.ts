@@ -4,7 +4,11 @@ import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { getRequestUser } from "@/lib/auth";
 import { getFileAccess } from "@/lib/drive";
-import { readBlobStats } from "@/lib/storage";
+import {
+  createPresignedDownloadUrl,
+  isCloudStorageEnabled,
+  readBlobStats,
+} from "@/lib/storage";
 import { getValidShareLink, isFileWithinFolder, isSharePasswordValid } from "@/lib/share-access";
 
 export async function GET(
@@ -12,21 +16,20 @@ export async function GET(
   context: { params: Promise<{ id: string }> }
 ) {
   const { id } = await context.params;
-  const db = getDb();
+  const db = await getDb();
 
-  const file = db
-    .prepare("SELECT id, name, mime_type, size_bytes, storage_key, folder_id, trashed_at FROM files WHERE id = ?")
-    .get(id) as
-    | {
-        id: string;
-        name: string;
-        mime_type: string;
-        size_bytes: number;
-        storage_key: string;
-        folder_id: string | null;
-        trashed_at: string | null;
-      }
-    | undefined;
+  const file = await db.queryOne<{
+    id: string;
+    name: string;
+    mime_type: string;
+    size_bytes: number;
+    storage_key: string;
+    folder_id: string | null;
+    trashed_at: string | null;
+  }>(
+    "SELECT id, name, mime_type, size_bytes, storage_key, folder_id, trashed_at FROM files WHERE id = ?",
+    [id]
+  );
 
   if (!file) {
     return NextResponse.json({ error: "File not found." }, { status: 404 });
@@ -38,17 +41,22 @@ export async function GET(
 
   let authorized = false;
   if (shareToken) {
-    const check = getValidShareLink(shareToken);
+    const check = await getValidShareLink(shareToken);
     if ("link" in check) {
       const { link } = check;
       if (isSharePasswordValid(link, sharePassword) && !file.trashed_at) {
         if (link.resource_type === "file" && link.resource_id === file.id) {
           authorized = true;
-        } else if (link.resource_type === "folder" && isFileWithinFolder(file.folder_id, link.resource_id)) {
+        } else if (
+          link.resource_type === "folder" &&
+          (await isFileWithinFolder(file.folder_id, link.resource_id))
+        ) {
           authorized = true;
         }
         if (authorized && req.nextUrl.searchParams.get("download") === "1") {
-          db.prepare("UPDATE share_links SET download_count = download_count + 1 WHERE id = ?").run(link.id);
+          await db.execute("UPDATE share_links SET download_count = download_count + 1 WHERE id = ?", [
+            link.id,
+          ]);
         }
       }
     }
@@ -56,7 +64,7 @@ export async function GET(
 
   if (!authorized) {
     const user = await getRequestUser(req);
-    if (user && getFileAccess(user.id, file.id)) {
+    if (user && (await getFileAccess(user.id, file.id))) {
       authorized = true;
     }
   }
@@ -65,12 +73,18 @@ export async function GET(
     return NextResponse.json({ error: "Access denied." }, { status: 403 });
   }
 
+  const download = req.nextUrl.searchParams.get("download") === "1";
+
+  if (isCloudStorageEnabled()) {
+    const signedUrl = await createPresignedDownloadUrl(file.storage_key, file.name, download);
+    return NextResponse.redirect(signedUrl, 302);
+  }
+
   const stats = readBlobStats(file.storage_key);
   if (!stats) {
     return NextResponse.json({ error: "File blob missing on disk." }, { status: 404 });
   }
 
-  const download = req.nextUrl.searchParams.get("download") === "1";
   const encodedName = encodeURIComponent(file.name);
   const disposition = download
     ? `attachment; filename*=UTF-8''${encodedName}`

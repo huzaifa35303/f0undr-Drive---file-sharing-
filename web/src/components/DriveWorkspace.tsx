@@ -212,9 +212,91 @@ export function DriveWorkspace({ user, initialUsage, onLogout, onUserDeleted }: 
     setUploading(true);
     setNewMenuOpen(false);
     try {
+      const targetFolderId = currentFolderId && (section === "my-drive" || section === "shared") ? currentFolderId : null;
+      const presignRes = await fetch("/api/files/presign", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          folderId: targetFolderId,
+          items: entries.map((entry) => ({
+            name: entry.file.name,
+            sizeBytes: entry.file.size,
+            mimeType: entry.file.type,
+            relativePath: entry.relativePath,
+          })),
+        }),
+      });
+
+      if (!presignRes.ok) {
+        const err = await presignRes.json();
+        showToast(err.error ?? "Upload failed.");
+        return;
+      }
+
+      const presignData = (await presignRes.json()) as {
+        mode: "presigned" | "direct";
+        ownerId?: string;
+        uploads?: Array<{
+          fileId: string;
+          uploadUrl: string;
+          storageKey: string;
+          targetFolderId: string | null;
+          name: string;
+          mimeType: string;
+          sizeBytes: number;
+        }>;
+      };
+
+      if (presignData.mode === "presigned" && presignData.uploads) {
+        const completed: Array<{
+          fileId: string;
+          storageKey: string;
+          targetFolderId: string | null;
+          name: string;
+          mimeType: string;
+          sizeBytes: number;
+        }> = [];
+
+        for (let i = 0; i < presignData.uploads.length; i++) {
+          const slot = presignData.uploads[i];
+          const putRes = await fetch(slot.uploadUrl, {
+            method: "PUT",
+            headers: { "Content-Type": slot.mimeType },
+            body: entries[i].file,
+          });
+          if (!putRes.ok) {
+            showToast(`Cloud upload failed for ${slot.name}.`);
+            return;
+          }
+          completed.push({
+            fileId: slot.fileId,
+            storageKey: slot.storageKey,
+            targetFolderId: slot.targetFolderId,
+            name: slot.name,
+            mimeType: slot.mimeType,
+            sizeBytes: slot.sizeBytes,
+          });
+        }
+
+        const completeRes = await fetch("/api/files/complete", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ownerId: presignData.ownerId, items: completed }),
+        });
+        const completeData = await completeRes.json();
+        if (!completeRes.ok) {
+          showToast(completeData.error ?? "Upload completion failed.");
+          return;
+        }
+        if (completeData.usage) setUsage(completeData.usage);
+        showToast(`Uploaded ${entries.length} ${entries.length === 1 ? "file" : "files"}.`);
+        fetchItems();
+        return;
+      }
+
       const formData = new FormData();
-      if (currentFolderId && (section === "my-drive" || section === "shared")) {
-        formData.set("folderId", currentFolderId);
+      if (targetFolderId) {
+        formData.set("folderId", targetFolderId);
       }
       for (const item of entries) {
         formData.append("files", item.file);

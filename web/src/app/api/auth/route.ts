@@ -12,15 +12,15 @@ import {
 import { getUserStorageUsage, logSystemEvent } from "@/lib/drive";
 
 export async function GET(req: NextRequest) {
-  const db = getDb();
-  const countRow = db.prepare("SELECT COUNT(*) as count FROM users").get() as { count: number };
-  const hasUsers = (countRow?.count ?? 0) > 0;
+  const db = await getDb();
+  const countRow = await db.queryOne<{ count: number }>("SELECT COUNT(*) as count FROM users");
+  const hasUsers = Number(countRow?.count ?? 0) > 0;
 
   const user = await getRequestUser(req);
   if (!user) {
     return NextResponse.json({ user: null, usage: null, hasUsers }, { status: 200 });
   }
-  const usage = getUserStorageUsage(user.id);
+  const usage = await getUserStorageUsage(user.id);
   return NextResponse.json({ user, usage, hasUsers });
 }
 
@@ -42,9 +42,9 @@ export async function POST(req: NextRequest) {
         req.headers.get("authorization")?.replace(/^Bearer\s+/i, "");
       const current = await getRequestUser(req);
       if (current) {
-        logSystemEvent(current.id, "logout", "Signed out of f0undr Drive");
+        await logSystemEvent(current.id, "logout", "Signed out of f0undr Drive");
       }
-      if (token) deleteSessionByToken(token);
+      if (token) await deleteSessionByToken(token);
       const res = NextResponse.json({ ok: true });
       res.cookies.delete(SESSION_COOKIE_NAME);
       return res;
@@ -56,7 +56,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Email and password are required." }, { status: 400 });
     }
 
-    const db = getDb();
+    const db = await getDb();
 
     if (body.action === "register") {
       const name = (body.name ?? "").trim();
@@ -79,12 +79,13 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      const existing = db.prepare("SELECT id FROM users WHERE email = ?").get(email);
+      const existing = await db.queryOne<{ id: string }>("SELECT id FROM users WHERE email = ?", [email]);
       if (existing) {
         return NextResponse.json({ error: "An account with this email already exists." }, { status: 409 });
       }
 
-      const userCount = (db.prepare("SELECT COUNT(*) as count FROM users").get() as { count: number }).count;
+      const countRow = await db.queryOne<{ count: number }>("SELECT COUNT(*) as count FROM users");
+      const userCount = Number(countRow?.count ?? 0);
       const assignedRole = userCount === 0 ? "admin" : "user";
 
       const userId = crypto.randomUUID();
@@ -92,14 +93,15 @@ export async function POST(req: NextRequest) {
       const quota = 5 * 1024 * 1024 * 1024;
       const marketingOptIn = body.marketingOptIn === true ? 1 : 0;
 
-      db.prepare(
+      await db.execute(
         `INSERT INTO users (id, email, name, password_hash, role, storage_quota_bytes, age_confirmed, accepted_terms_at, marketing_opt_in, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`
-      ).run(userId, email, name, hashPassword(password), assignedRole, quota, now, marketingOptIn, now);
+         VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`,
+        [userId, email, name, hashPassword(password), assignedRole, quota, now, marketingOptIn, now]
+      );
 
-      logSystemEvent(userId, "account_created", `Registered ${assignedRole} account (${email})`);
+      await logSystemEvent(userId, "account_created", `Registered ${assignedRole} account (${email})`);
 
-      const session = createSession(userId);
+      const session = await createSession(userId);
       const user = {
         id: userId,
         email,
@@ -110,7 +112,7 @@ export async function POST(req: NextRequest) {
         createdAt: now,
       };
       const res = NextResponse.json(
-        { user, token: session.token, usage: getUserStorageUsage(userId) },
+        { user, token: session.token, usage: await getUserStorageUsage(userId) },
         { status: 201 }
       );
       res.cookies.set(SESSION_COOKIE_NAME, session.token, {
@@ -122,40 +124,41 @@ export async function POST(req: NextRequest) {
       return res;
     }
 
-    const row = db
-      .prepare(
-        "SELECT id, email, name, role, password_hash, storage_quota_bytes, marketing_opt_in, created_at FROM users WHERE email = ?"
-      )
-      .get(email) as
-      | {
-          id: string;
-          email: string;
-          name: string;
-          role: string;
-          password_hash: string;
-          storage_quota_bytes: number;
-          marketing_opt_in: number;
-          created_at: string;
-        }
-      | undefined;
+    const row = await db.queryOne<{
+      id: string;
+      email: string;
+      name: string;
+      role: string;
+      password_hash: string;
+      storage_quota_bytes: number;
+      marketing_opt_in: number;
+      created_at: string;
+    }>(
+      "SELECT id, email, name, role, password_hash, storage_quota_bytes, marketing_opt_in, created_at FROM users WHERE email = ?",
+      [email]
+    );
 
     if (!row || !verifyPassword(password, row.password_hash)) {
       return NextResponse.json({ error: "Invalid email or password." }, { status: 401 });
     }
 
-    logSystemEvent(row.id, "login", "Signed in to f0undr Drive");
+    await logSystemEvent(row.id, "login", "Signed in to f0undr Drive");
 
-    const session = createSession(row.id);
+    const session = await createSession(row.id);
     const user = {
       id: row.id,
       email: row.email,
       name: row.name,
       role: row.role === "admin" ? ("admin" as const) : ("user" as const),
-      storageQuotaBytes: row.storage_quota_bytes,
-      marketingOptIn: row.marketing_opt_in === 1,
+      storageQuotaBytes: Number(row.storage_quota_bytes),
+      marketingOptIn: Number(row.marketing_opt_in) === 1,
       createdAt: row.created_at,
     };
-    const res = NextResponse.json({ user, token: session.token, usage: getUserStorageUsage(row.id) });
+    const res = NextResponse.json({
+      user,
+      token: session.token,
+      usage: await getUserStorageUsage(row.id),
+    });
     res.cookies.set(SESSION_COOKIE_NAME, session.token, {
       httpOnly: true,
       sameSite: "lax",

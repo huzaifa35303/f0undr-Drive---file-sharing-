@@ -23,7 +23,8 @@ export async function PATCH(
   }
 
   const resourceType = type as ResourceType;
-  const access = resourceType === "folder" ? getFolderAccess(user.id, id) : getFileAccess(user.id, id);
+  const access =
+    resourceType === "folder" ? await getFolderAccess(user.id, id) : await getFileAccess(user.id, id);
   if (access !== "owner" && access !== "editor") {
     return NextResponse.json({ error: "Access denied." }, { status: 403 });
   }
@@ -35,101 +36,111 @@ export async function PATCH(
     targetFolderId?: string | null;
   };
 
-  const db = getDb();
+  const db = await getDb();
   const now = new Date().toISOString();
 
   if (resourceType === "folder") {
-    const existing = db.prepare("SELECT * FROM folders WHERE id = ?").get(id) as
-      | { id: string; name: string; owner_id: string }
-      | undefined;
+    const existing = await db.queryOne<{ id: string; name: string; owner_id: string }>(
+      "SELECT id, name, owner_id FROM folders WHERE id = ?",
+      [id]
+    );
     if (!existing) return NextResponse.json({ error: "Folder not found." }, { status: 404 });
 
     if (typeof body.name === "string" && body.name.trim()) {
-      db.prepare("UPDATE folders SET name = ?, updated_at = ? WHERE id = ?").run(body.name.trim(), now, id);
-      logActivity(user.id, "rename", "folder", id, body.name.trim());
+      await db.execute("UPDATE folders SET name = ?, updated_at = ? WHERE id = ?", [
+        body.name.trim(),
+        now,
+        id,
+      ]);
+      await logActivity(user.id, "rename", "folder", id, body.name.trim());
     }
     if (typeof body.isStarred === "boolean") {
-      db.prepare("UPDATE folders SET is_starred = ?, updated_at = ? WHERE id = ?").run(
+      await db.execute("UPDATE folders SET is_starred = ?, updated_at = ? WHERE id = ?", [
         body.isStarred ? 1 : 0,
         now,
-        id
-      );
+        id,
+      ]);
     }
     if (typeof body.trashed === "boolean") {
       if (access !== "owner") {
         return NextResponse.json({ error: "Only owners can trash or restore folders." }, { status: 403 });
       }
-      db.prepare("UPDATE folders SET trashed_at = ?, updated_at = ? WHERE id = ?").run(
+      await db.execute("UPDATE folders SET trashed_at = ?, updated_at = ? WHERE id = ?", [
         body.trashed ? now : null,
         now,
-        id
-      );
-      logActivity(user.id, body.trashed ? "trash" : "restore", "folder", id, existing.name);
+        id,
+      ]);
+      await logActivity(user.id, body.trashed ? "trash" : "restore", "folder", id, existing.name);
     }
     if (body.targetFolderId !== undefined) {
       if (body.targetFolderId === id) {
         return NextResponse.json({ error: "Cannot move a folder into itself." }, { status: 400 });
       }
       if (body.targetFolderId) {
-        const targetAccess = getFolderAccess(user.id, body.targetFolderId);
+        const targetAccess = await getFolderAccess(user.id, body.targetFolderId);
         if (targetAccess !== "owner" && targetAccess !== "editor") {
           return NextResponse.json({ error: "Cannot move to destination folder." }, { status: 403 });
         }
       }
-      db.prepare("UPDATE folders SET parent_id = ?, updated_at = ? WHERE id = ?").run(
+      await db.execute("UPDATE folders SET parent_id = ?, updated_at = ? WHERE id = ?", [
         body.targetFolderId,
         now,
-        id
-      );
-      logActivity(user.id, "move", "folder", id, existing.name);
+        id,
+      ]);
+      await logActivity(user.id, "move", "folder", id, existing.name);
     }
 
-    const updated = db.prepare("SELECT * FROM folders WHERE id = ?").get(id);
+    const updated = await db.queryOne("SELECT * FROM folders WHERE id = ?", [id]);
     return NextResponse.json({ folder: updated });
   } else {
-    const existing = db.prepare("SELECT * FROM files WHERE id = ?").get(id) as
-      | { id: string; name: string; owner_id: string }
-      | undefined;
+    const existing = await db.queryOne<{ id: string; name: string; owner_id: string }>(
+      "SELECT id, name, owner_id FROM files WHERE id = ?",
+      [id]
+    );
     if (!existing) return NextResponse.json({ error: "File not found." }, { status: 404 });
 
     if (typeof body.name === "string" && body.name.trim()) {
-      db.prepare("UPDATE files SET name = ?, updated_at = ? WHERE id = ?").run(body.name.trim(), now, id);
-      logActivity(user.id, "rename", "file", id, body.name.trim());
+      await db.execute("UPDATE files SET name = ?, updated_at = ? WHERE id = ?", [
+        body.name.trim(),
+        now,
+        id,
+      ]);
+      await logActivity(user.id, "rename", "file", id, body.name.trim());
     }
     if (typeof body.isStarred === "boolean") {
-      db.prepare("UPDATE files SET is_starred = ?, updated_at = ? WHERE id = ?").run(
+      await db.execute("UPDATE files SET is_starred = ?, updated_at = ? WHERE id = ?", [
         body.isStarred ? 1 : 0,
         now,
-        id
-      );
+        id,
+      ]);
     }
     if (typeof body.trashed === "boolean") {
       if (access !== "owner") {
         return NextResponse.json({ error: "Only owners can trash or restore files." }, { status: 403 });
       }
-      db.prepare("UPDATE files SET trashed_at = ?, updated_at = ? WHERE id = ?").run(
+      await db.execute("UPDATE files SET trashed_at = ?, updated_at = ? WHERE id = ?", [
         body.trashed ? now : null,
         now,
-        id
-      );
-      logActivity(user.id, body.trashed ? "trash" : "restore", "file", id, existing.name);
+        id,
+      ]);
+      await logActivity(user.id, body.trashed ? "trash" : "restore", "file", id, existing.name);
     }
     if (body.targetFolderId !== undefined) {
       if (body.targetFolderId) {
-        const targetAccess = getFolderAccess(user.id, body.targetFolderId);
+        const targetAccess = await getFolderAccess(user.id, body.targetFolderId);
         if (targetAccess !== "owner" && targetAccess !== "editor") {
           return NextResponse.json({ error: "Cannot move to destination folder." }, { status: 403 });
         }
       }
-      db.prepare("UPDATE files SET folder_id = ?, updated_at = ? WHERE id = ?").run(
+      await db.execute("UPDATE files SET folder_id = ?, updated_at = ? WHERE id = ?", [
         body.targetFolderId,
         now,
-        id
-      );
-      logActivity(user.id, "move", "file", id, existing.name);
+        id,
+      ]);
+      await logActivity(user.id, "move", "file", id, existing.name);
     }
 
-    const updated = db.prepare("SELECT * FROM files WHERE id = ?").get(id);
+    const updated = await db.queryOne("SELECT * FROM files WHERE id = ?", [id]);
     return NextResponse.json({ file: updated });
   }
 }
@@ -146,31 +157,33 @@ export async function DELETE(
     return NextResponse.json({ error: "Invalid resource type." }, { status: 400 });
   }
 
-  const db = getDb();
+  const db = await getDb();
   if (type === "folder") {
-    const folder = db.prepare("SELECT id, name, owner_id FROM folders WHERE id = ?").get(id) as
-      | { id: string; name: string; owner_id: string }
-      | undefined;
+    const folder = await db.queryOne<{ id: string; name: string; owner_id: string }>(
+      "SELECT id, name, owner_id FROM folders WHERE id = ?",
+      [id]
+    );
     if (!folder) return NextResponse.json({ error: "Folder not found." }, { status: 404 });
     if (folder.owner_id !== user.id) {
       return NextResponse.json({ error: "Only the owner can permanently delete this folder." }, { status: 403 });
     }
-    permanentlyDeleteFolderTree(id);
-    logActivity(user.id, "delete_permanent", "folder", id, folder.name);
+    await permanentlyDeleteFolderTree(id);
+    await logActivity(user.id, "delete_permanent", "folder", id, folder.name);
     return NextResponse.json({ ok: true });
   } else {
-    const file = db.prepare("SELECT id, name, owner_id, storage_key FROM files WHERE id = ?").get(id) as
-      | { id: string; name: string; owner_id: string; storage_key: string }
-      | undefined;
+    const file = await db.queryOne<{ id: string; name: string; owner_id: string; storage_key: string }>(
+      "SELECT id, name, owner_id, storage_key FROM files WHERE id = ?",
+      [id]
+    );
     if (!file) return NextResponse.json({ error: "File not found." }, { status: 404 });
     if (file.owner_id !== user.id) {
       return NextResponse.json({ error: "Only the owner can permanently delete this file." }, { status: 403 });
     }
-    deleteBlob(file.storage_key);
-    db.prepare("DELETE FROM share_links WHERE resource_type = 'file' AND resource_id = ?").run(id);
-    db.prepare("DELETE FROM item_shares WHERE resource_type = 'file' AND resource_id = ?").run(id);
-    db.prepare("DELETE FROM files WHERE id = ?").run(id);
-    logActivity(user.id, "delete_permanent", "file", id, file.name);
+    await deleteBlob(file.storage_key);
+    await db.execute("DELETE FROM share_links WHERE resource_type = 'file' AND resource_id = ?", [id]);
+    await db.execute("DELETE FROM item_shares WHERE resource_type = 'file' AND resource_id = ?", [id]);
+    await db.execute("DELETE FROM files WHERE id = ?", [id]);
+    await logActivity(user.id, "delete_permanent", "file", id, file.name);
     return NextResponse.json({ ok: true });
   }
 }

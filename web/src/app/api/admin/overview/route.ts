@@ -8,76 +8,70 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Admin access required." }, { status: 403 });
   }
 
-  const db = getDb();
+  const db = await getDb();
 
-  const userStats = db
-    .prepare(
-      "SELECT COUNT(*) as totalUsers, COALESCE(SUM(storage_quota_bytes), 0) as totalQuotaBytes FROM users"
-    )
-    .get() as { totalUsers: number; totalQuotaBytes: number };
+  const userStats = await db.queryOne<{ totalusers: number; totalquotabytes: number }>(
+    "SELECT COUNT(*) as totalusers, COALESCE(SUM(storage_quota_bytes), 0) as totalquotabytes FROM users"
+  );
 
-  const fileStats = db
-    .prepare(
-      `SELECT COUNT(*) as totalFiles,
-              COALESCE(SUM(size_bytes), 0) as totalUsedBytes,
-              SUM(CASE WHEN trashed_at IS NOT NULL THEN 1 ELSE 0 END) as trashedFiles
-       FROM files`
-    )
-    .get() as { totalFiles: number; totalUsedBytes: number; trashedFiles: number };
+  const fileStats = await db.queryOne<{
+    totalfiles: number;
+    totalusedbytes: number;
+    trashedfiles: number;
+  }>(
+    `SELECT COUNT(*) as totalfiles,
+            COALESCE(SUM(size_bytes), 0) as totalusedbytes,
+            COALESCE(SUM(CASE WHEN trashed_at IS NOT NULL THEN 1 ELSE 0 END), 0) as trashedfiles
+     FROM files`
+  );
 
-  const folderStats = db
-    .prepare("SELECT COUNT(*) as totalFolders FROM folders WHERE trashed_at IS NULL")
-    .get() as { totalFolders: number };
+  const folderStats = await db.queryOne<{ totalfolders: number }>(
+    "SELECT COUNT(*) as totalfolders FROM folders WHERE trashed_at IS NULL"
+  );
 
-  const linkStats = db
-    .prepare(
-      "SELECT COUNT(*) as activeLinks, COALESCE(SUM(download_count), 0) as totalLinkDownloads FROM share_links"
-    )
-    .get() as { activeLinks: number; totalLinkDownloads: number };
+  const linkStats = await db.queryOne<{ activelinks: number; totallinkdownloads: number }>(
+    "SELECT COUNT(*) as activelinks, COALESCE(SUM(download_count), 0) as totallinkdownloads FROM share_links"
+  );
 
-  const breakdown = db
-    .prepare(
-      `SELECT
-         SUM(CASE WHEN mime_type LIKE 'image/%' THEN size_bytes ELSE 0 END) as imagesBytes,
-         SUM(CASE WHEN mime_type LIKE 'video/%' OR mime_type LIKE 'audio/%' THEN size_bytes ELSE 0 END) as mediaBytes,
-         SUM(CASE WHEN mime_type LIKE 'text/%' OR mime_type = 'application/pdf' OR mime_type = 'application/json' THEN size_bytes ELSE 0 END) as docsBytes,
-         SUM(CASE WHEN mime_type NOT LIKE 'image/%' AND mime_type NOT LIKE 'video/%' AND mime_type NOT LIKE 'audio/%' AND mime_type NOT LIKE 'text/%' AND mime_type != 'application/pdf' AND mime_type != 'application/json' THEN size_bytes ELSE 0 END) as otherBytes
-       FROM files`
-    )
-    .get() as {
-    imagesBytes: number | null;
-    mediaBytes: number | null;
-    docsBytes: number | null;
-    otherBytes: number | null;
-  };
+  const breakdown = await db.queryOne<{
+    imagesbytes: number;
+    mediabytes: number;
+    docsbytes: number;
+    otherbytes: number;
+  }>(
+    `SELECT
+       COALESCE(SUM(CASE WHEN mime_type LIKE 'image/%' THEN size_bytes ELSE 0 END), 0) as imagesbytes,
+       COALESCE(SUM(CASE WHEN mime_type LIKE 'video/%' OR mime_type LIKE 'audio/%' THEN size_bytes ELSE 0 END), 0) as mediabytes,
+       COALESCE(SUM(CASE WHEN mime_type LIKE 'text/%' OR mime_type = 'application/pdf' OR mime_type = 'application/json' THEN size_bytes ELSE 0 END), 0) as docsbytes,
+       COALESCE(SUM(CASE WHEN mime_type NOT LIKE 'image/%' AND mime_type NOT LIKE 'video/%' AND mime_type NOT LIKE 'audio/%' AND mime_type NOT LIKE 'text/%' AND mime_type != 'application/pdf' AND mime_type != 'application/json' THEN size_bytes ELSE 0 END), 0) as otherbytes
+     FROM files`
+  );
 
-  const recentLogs = db
-    .prepare(
-      `SELECT a.id, a.action, a.resource_type, a.resource_id, a.resource_name, a.details, a.created_at,
-              u.name as user_name, u.email as user_email
-       FROM activity_logs a
-       JOIN users u ON u.id = a.user_id
-       ORDER BY a.created_at DESC
-       LIMIT 60`
-    )
-    .all();
+  const recentLogs = await db.queryAll(
+    `SELECT a.id, a.action, a.resource_type, a.resource_id, a.resource_name, a.details, a.created_at,
+            u.name as user_name, u.email as user_email
+     FROM activity_logs a
+     JOIN users u ON u.id = a.user_id
+     ORDER BY a.created_at DESC
+     LIMIT 60`
+  );
 
   return NextResponse.json({
     metrics: {
-      totalUsers: userStats.totalUsers,
-      totalQuotaBytes: userStats.totalQuotaBytes,
-      totalFiles: fileStats.totalFiles,
-      totalUsedBytes: fileStats.totalUsedBytes,
-      trashedFiles: fileStats.trashedFiles ?? 0,
-      totalFolders: folderStats.totalFolders,
-      activeLinks: linkStats.activeLinks,
-      totalLinkDownloads: linkStats.totalLinkDownloads,
+      totalUsers: Number(userStats?.totalusers ?? 0),
+      totalQuotaBytes: Number(userStats?.totalquotabytes ?? 0),
+      totalFiles: Number(fileStats?.totalfiles ?? 0),
+      totalUsedBytes: Number(fileStats?.totalusedbytes ?? 0),
+      trashedFiles: Number(fileStats?.trashedfiles ?? 0),
+      totalFolders: Number(folderStats?.totalfolders ?? 0),
+      activeLinks: Number(linkStats?.activelinks ?? 0),
+      totalLinkDownloads: Number(linkStats?.totallinkdownloads ?? 0),
     },
     breakdown: {
-      imagesBytes: breakdown.imagesBytes ?? 0,
-      mediaBytes: breakdown.mediaBytes ?? 0,
-      docsBytes: breakdown.docsBytes ?? 0,
-      otherBytes: breakdown.otherBytes ?? 0,
+      imagesBytes: Number(breakdown?.imagesbytes ?? 0),
+      mediaBytes: Number(breakdown?.mediabytes ?? 0),
+      docsBytes: Number(breakdown?.docsbytes ?? 0),
+      otherBytes: Number(breakdown?.otherbytes ?? 0),
     },
     recentLogs,
   });

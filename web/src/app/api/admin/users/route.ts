@@ -10,25 +10,23 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Admin access required." }, { status: 403 });
   }
 
-  const db = getDb();
-  const users = db
-    .prepare(
-      `SELECT u.id, u.email, u.name, u.role, u.storage_quota_bytes, u.created_at,
-              COALESCE(f.used_bytes, 0) as used_bytes,
-              COALESCE(f.file_count, 0) as file_count,
-              COALESCE(d.folder_count, 0) as folder_count
-       FROM users u
-       LEFT JOIN (
-         SELECT owner_id, SUM(size_bytes) as used_bytes, COUNT(*) as file_count
-         FROM files GROUP BY owner_id
-       ) f ON f.owner_id = u.id
-       LEFT JOIN (
-         SELECT owner_id, COUNT(*) as folder_count
-         FROM folders WHERE trashed_at IS NULL GROUP BY owner_id
-       ) d ON d.owner_id = u.id
-       ORDER BY u.created_at ASC`
-    )
-    .all();
+  const db = await getDb();
+  const users = await db.queryAll(
+    `SELECT u.id, u.email, u.name, u.role, u.storage_quota_bytes, u.created_at,
+            COALESCE(f.used_bytes, 0) as used_bytes,
+            COALESCE(f.file_count, 0) as file_count,
+            COALESCE(d.folder_count, 0) as folder_count
+     FROM users u
+     LEFT JOIN (
+       SELECT owner_id, SUM(size_bytes) as used_bytes, COUNT(*) as file_count
+       FROM files GROUP BY owner_id
+     ) f ON f.owner_id = u.id
+     LEFT JOIN (
+       SELECT owner_id, COUNT(*) as folder_count
+       FROM folders WHERE trashed_at IS NULL GROUP BY owner_id
+     ) d ON d.owner_id = u.id
+     ORDER BY u.created_at ASC`
+  );
 
   return NextResponse.json({ users });
 }
@@ -53,12 +51,12 @@ export async function POST(req: NextRequest) {
   const role = body.role === "admin" ? "admin" : "user";
   const quotaGb = typeof body.quotaGb === "number" && body.quotaGb > 0 ? body.quotaGb : 5;
 
-  if (!email || password.length < 6) {
-    return NextResponse.json({ error: "Valid email and password (6+ chars) are required." }, { status: 400 });
+  if (!email || password.length < 8) {
+    return NextResponse.json({ error: "Valid email and password (8+ chars) are required." }, { status: 400 });
   }
 
-  const db = getDb();
-  if (db.prepare("SELECT id FROM users WHERE email = ?").get(email)) {
+  const db = await getDb();
+  if (await db.queryOne("SELECT id FROM users WHERE email = ?", [email])) {
     return NextResponse.json({ error: "Email already exists." }, { status: 409 });
   }
 
@@ -66,10 +64,11 @@ export async function POST(req: NextRequest) {
   const now = new Date().toISOString();
   const quotaBytes = Math.round(quotaGb * 1024 * 1024 * 1024);
 
-  db.prepare(
-    "INSERT INTO users (id, email, name, password_hash, role, storage_quota_bytes, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)"
-  ).run(id, email, name, hashPassword(password), role, quotaBytes, now);
+  await db.execute(
+    "INSERT INTO users (id, email, name, password_hash, role, storage_quota_bytes, age_confirmed, accepted_terms_at, marketing_opt_in, created_at) VALUES (?, ?, ?, ?, ?, ?, 1, ?, 0, ?)",
+    [id, email, name, hashPassword(password), role, quotaBytes, now, now]
+  );
 
-  logActivity(admin.id, "admin_create_user", "file", id, email, `Role: ${role}, Quota: ${quotaGb} GB`);
+  await logActivity(admin.id, "admin_create_user", "file", id, email, `Role: ${role}, Quota: ${quotaGb} GB`);
   return NextResponse.json({ ok: true, id }, { status: 201 });
 }

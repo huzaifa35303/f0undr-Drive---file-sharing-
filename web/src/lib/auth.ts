@@ -35,52 +35,50 @@ export function sha256Hex(value: string): string {
   return crypto.createHash("sha256").update(value).digest("hex");
 }
 
-export function createSession(userId: string): { token: string; expiresAt: string } {
-  const db = getDb();
+export async function createSession(userId: string): Promise<{ token: string; expiresAt: string }> {
+  const db = await getDb();
   const token = crypto.randomBytes(32).toString("hex");
   const tokenHash = sha256Hex(token);
   const id = crypto.randomUUID();
   const now = new Date();
   const expires = new Date(now.getTime() + SESSION_TTL_DAYS * 24 * 60 * 60 * 1000);
 
-  db.prepare(
-    "INSERT INTO sessions (id, user_id, token_hash, expires_at, created_at) VALUES (?, ?, ?, ?, ?)"
-  ).run(id, userId, tokenHash, expires.toISOString(), now.toISOString());
+  await db.execute(
+    "INSERT INTO sessions (id, user_id, token_hash, expires_at, created_at) VALUES (?, ?, ?, ?, ?)",
+    [id, userId, tokenHash, expires.toISOString(), now.toISOString()]
+  );
 
   return { token, expiresAt: expires.toISOString() };
 }
 
-export function deleteSessionByToken(token: string): void {
-  const db = getDb();
-  db.prepare("DELETE FROM sessions WHERE token_hash = ?").run(sha256Hex(token));
+export async function deleteSessionByToken(token: string): Promise<void> {
+  const db = await getDb();
+  await db.execute("DELETE FROM sessions WHERE token_hash = ?", [sha256Hex(token)]);
 }
 
-export function getUserFromToken(token: string | undefined | null): AuthUser | null {
+export async function getUserFromToken(token: string | undefined | null): Promise<AuthUser | null> {
   if (!token) return null;
-  const db = getDb();
-  const row = db
-    .prepare(
-      `SELECT u.id, u.email, u.name, u.role, u.storage_quota_bytes, u.marketing_opt_in, u.created_at, s.expires_at
-       FROM sessions s
-       JOIN users u ON u.id = s.user_id
-       WHERE s.token_hash = ?`
-    )
-    .get(sha256Hex(token)) as
-    | {
-        id: string;
-        email: string;
-        name: string;
-        role: string;
-        storage_quota_bytes: number;
-        marketing_opt_in: number;
-        created_at: string;
-        expires_at: string;
-      }
-    | undefined;
+  const db = await getDb();
+  const row = await db.queryOne<{
+    id: string;
+    email: string;
+    name: string;
+    role: string;
+    storage_quota_bytes: number;
+    marketing_opt_in: number;
+    created_at: string;
+    expires_at: string;
+  }>(
+    `SELECT u.id, u.email, u.name, u.role, u.storage_quota_bytes, u.marketing_opt_in, u.created_at, s.expires_at
+     FROM sessions s
+     JOIN users u ON u.id = s.user_id
+     WHERE s.token_hash = ?`,
+    [sha256Hex(token)]
+  );
 
   if (!row) return null;
   if (new Date(row.expires_at).getTime() <= Date.now()) {
-    db.prepare("DELETE FROM sessions WHERE token_hash = ?").run(sha256Hex(token));
+    await db.execute("DELETE FROM sessions WHERE token_hash = ?", [sha256Hex(token)]);
     return null;
   }
 
@@ -89,8 +87,8 @@ export function getUserFromToken(token: string | undefined | null): AuthUser | n
     email: row.email,
     name: row.name,
     role: row.role === "admin" ? "admin" : "user",
-    storageQuotaBytes: row.storage_quota_bytes,
-    marketingOptIn: row.marketing_opt_in === 1,
+    storageQuotaBytes: Number(row.storage_quota_bytes),
+    marketingOptIn: Number(row.marketing_opt_in) === 1,
     createdAt: row.created_at,
   };
 }
@@ -100,7 +98,7 @@ export async function getRequestUser(req?: NextRequest): Promise<AuthUser | null
     const authHeader = req.headers.get("authorization");
     if (authHeader?.startsWith("Bearer ")) {
       const bearerToken = authHeader.slice(7).trim();
-      const user = getUserFromToken(bearerToken);
+      const user = await getUserFromToken(bearerToken);
       if (user) return user;
     }
     const reqCookie = req.cookies.get(SESSION_COOKIE_NAME)?.value;

@@ -1,10 +1,9 @@
-import fs from "node:fs";
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { getRequestUser } from "@/lib/auth";
 import { getUserStorageUsage, logSystemEvent } from "@/lib/drive";
 import { formatBytes } from "@/lib/format";
-import { readBlobStats } from "@/lib/storage";
+import { readTextBlob } from "@/lib/storage";
 
 function parseSseOrText(raw: string): string {
   if (!raw.includes("data:")) return raw.trim();
@@ -44,15 +43,9 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Message is required." }, { status: 400 });
   }
 
-  const db = getDb();
-  const usage = getUserStorageUsage(user.id);
-  const files = db
-    .prepare(
-      `SELECT id, name, mime_type, size_bytes, storage_key, is_starred, updated_at
-       FROM files WHERE owner_id = ? AND trashed_at IS NULL
-       ORDER BY updated_at DESC LIMIT 100`
-    )
-    .all(user.id) as Array<{
+  const db = await getDb();
+  const usage = await getUserStorageUsage(user.id);
+  const files = await db.queryAll<{
     id: string;
     name: string;
     mime_type: string;
@@ -60,38 +53,41 @@ export async function POST(req: NextRequest) {
     storage_key: string;
     is_starred: number;
     updated_at: string;
-  }>;
+  }>(
+    `SELECT id, name, mime_type, size_bytes, storage_key, is_starred, updated_at
+     FROM files WHERE owner_id = ? AND trashed_at IS NULL
+     ORDER BY updated_at DESC LIMIT 100`,
+    [user.id]
+  );
 
-  const folders = db
-    .prepare(
-      "SELECT id, name, updated_at FROM folders WHERE owner_id = ? AND trashed_at IS NULL ORDER BY updated_at DESC LIMIT 100"
-    )
-    .all(user.id) as Array<{ id: string; name: string; updated_at: string }>;
+  const folders = await db.queryAll<{ id: string; name: string; updated_at: string }>(
+    "SELECT id, name, updated_at FROM folders WHERE owner_id = ? AND trashed_at IS NULL ORDER BY updated_at DESC LIMIT 100",
+    [user.id]
+  );
 
-  const trashedCount = (
-    db
-      .prepare("SELECT COUNT(*) as c FROM files WHERE owner_id = ? AND trashed_at IS NOT NULL")
-      .get(user.id) as { c: number }
-  ).c;
+  const trashedRow = await db.queryOne<{ c: number }>(
+    "SELECT COUNT(*) as c FROM files WHERE owner_id = ? AND trashed_at IS NOT NULL",
+    [user.id]
+  );
+  const trashedCount = Number(trashedRow?.c ?? 0);
 
-  const shareLinks = db
-    .prepare(
-      `SELECT l.token, l.resource_type, l.permission, l.download_count, COALESCE(f.name, d.name, 'Item') as resource_name
-       FROM share_links l
-       LEFT JOIN files f ON l.resource_type = 'file' AND f.id = l.resource_id
-       LEFT JOIN folders d ON l.resource_type = 'folder' AND d.id = l.resource_id
-       WHERE l.owner_id = ?
-       ORDER BY l.created_at DESC LIMIT 20`
-    )
-    .all(user.id) as Array<{
+  const shareLinks = await db.queryAll<{
     token: string;
     resource_type: string;
     permission: string;
     download_count: number;
     resource_name: string;
-  }>;
+  }>(
+    `SELECT l.token, l.resource_type, l.permission, l.download_count, COALESCE(f.name, d.name, 'Item') as resource_name
+     FROM share_links l
+     LEFT JOIN files f ON l.resource_type = 'file' AND f.id = l.resource_id
+     LEFT JOIN folders d ON l.resource_type = 'folder' AND d.id = l.resource_id
+     WHERE l.owner_id = ?
+     ORDER BY l.created_at DESC LIMIT 20`,
+    [user.id]
+  );
 
-  logSystemEvent(user.id, "founder_ai_query", `Asked f0undr AI: "${question.slice(0, 80)}"`);
+  await logSystemEvent(user.id, "founder_ai_query", `Asked f0undr AI: "${question.slice(0, 80)}"`);
 
   let reply = "";
 
@@ -171,10 +167,11 @@ export async function POST(req: NextRequest) {
         .some((w) => w.length > 2 && f.name.toLowerCase().includes(w))
     );
     if (targetFile) {
-      const stats = readBlobStats(targetFile.storage_key);
-      if (stats && (targetFile.mime_type.startsWith("text/") || targetFile.mime_type === "application/json")) {
-        const rawText = fs.readFileSync(stats.absPath, "utf8").slice(0, 900);
-        reply = `Preview of **${targetFile.name}** (${formatBytes(targetFile.size_bytes)}):\n\`\`\`\n${rawText}\n\`\`\``;
+      if (targetFile.mime_type.startsWith("text/") || targetFile.mime_type === "application/json") {
+        const rawText = await readTextBlob(targetFile.storage_key, 900);
+        reply = rawText
+          ? `Preview of **${targetFile.name}** (${formatBytes(targetFile.size_bytes)}):\n\`\`\`\n${rawText}\n\`\`\``
+          : `Found **${targetFile.name}** (${formatBytes(targetFile.size_bytes)}). Click it in your Drive grid to preview or download.`;
       } else {
         reply = `Found **${targetFile.name}** (${formatBytes(targetFile.size_bytes)}, ${targetFile.mime_type}). Click it in your Drive grid to open the inline preview or download it.`;
       }
