@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="fd-bg" x1="8" y1="6" x2="56" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0F52BA"/>
+      <stop offset="100%" stop-color="#0A2E6E"/>
+    </linearGradient>
+    <linearGradient id="fd-fold" x1="30" y1="16" x2="50" y2="44" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#DCE8FC"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="16" fill="url(#fd-bg)"/>
+  <path d="M15 21.5C15 19.0147 17.0147 17 19.5 17H27.8C29.07 17 30.28 17.53 31.14 18.47L33.5 21H44.5C46.9853 21 49 23.0147 49 25.5V42.5C49 44.9853 46.9853 47 44.5 47H19.5C17.0147 47 15 44.9853 15 42.5V21.5Z" fill="url(#fd-fold)"/>
+  <path d="M26 35.5L32 29.5L38 35.5" stroke="#0F52BA" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M32 30.5V41" stroke="#0F52BA" stroke-width="3.2" stroke-linecap="round"/>
+</svg>

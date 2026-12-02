@@ -34,7 +34,7 @@ export default function AdminPage() {
           </div>
           <h1 className="text-lg font-semibold text-[var(--ink)]">Admin access required</h1>
           <p className="mt-2 text-sm text-[var(--ink-muted)]">
-            Sign in with an administrator account (such as Demo Workspace) to access platform management.
+            Sign in with an administrator account to access platform management.
           </p>
           <Link
             href="/"

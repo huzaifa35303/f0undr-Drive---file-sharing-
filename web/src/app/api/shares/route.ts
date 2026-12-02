@@ -90,7 +90,7 @@ export async function POST(req: NextRequest) {
       | undefined;
     if (!recipient) {
       return NextResponse.json(
-        { error: "No user found with that email. Try alex@f0undr.drive or register another account." },
+        { error: "No user found with that email. Ask the user to register or create their account in Admin Panel." },
         { status: 404 }
       );
     }

@@ -44,8 +44,8 @@ export default function App() {
   const [apiBase, setApiBase] = useState(DEFAULT_API_BASE);
   const [token, setToken] = useState<string | null>(null);
   const [userName, setUserName] = useState("");
-  const [email, setEmail] = useState("demo@f0undr.drive");
-  const [password, setPassword] = useState("demo1234");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [section, setSection] = useState<"my-drive" | "shared" | "starred">("my-drive");
   const [folderStack, setFolderStack] = useState<Array<{ id: string; name: string }>>([]);
   const [folders, setFolders] = useState<FolderItem[]>([]);

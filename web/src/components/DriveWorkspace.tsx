@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   Activity,
+  Bot,
   ChevronRight,
   Clock,
   Download,
@@ -24,7 +25,9 @@ import {
   Pencil,
   Plus,
   RotateCcw,
+  ScrollText,
   Search,
+  Settings,
   Share2,
   Shield,
   Star,
@@ -41,32 +44,88 @@ import {
   formatBytes,
   formatRelativeDate,
   StorageUsage,
+  SystemLogItem,
 } from "@/lib/format";
 import { FilePreviewModal } from "./FilePreviewModal";
 import { ShareModal } from "./ShareModal";
+import { FounderAiDrawer } from "./FounderAiDrawer";
+import { AccountModal } from "./AccountModal";
+import { LegalFooter } from "./LegalFooter";
 
-type Section = "my-drive" | "shared" | "recent" | "starred" | "trash" | "activity";
+type Section = "my-drive" | "shared" | "recent" | "starred" | "activity" | "logs" | "trash";
 
 interface DriveWorkspaceProps {
   user: DriveUser;
   initialUsage: StorageUsage;
   onLogout: () => void;
+  onUserDeleted: () => void;
+}
+
+interface DroppedEntryFile {
+  file: File;
+  relativePath: string;
+}
+
+async function readDataTransferFiles(dataTransfer: DataTransfer): Promise<DroppedEntryFile[]> {
+  const items = Array.from(dataTransfer.items ?? []);
+  const entries = items
+    .map((item) => (item as DataTransferItem & { webkitGetAsEntry?: () => FileSystemEntry | null }).webkitGetAsEntry?.())
+    .filter((entry): entry is FileSystemEntry => Boolean(entry));
+
+  if (entries.length === 0) {
+    return Array.from(dataTransfer.files ?? []).map((file) => ({
+      file,
+      relativePath: file.name,
+    }));
+  }
+
+  const collected: DroppedEntryFile[] = [];
+
+  async function traverse(entry: FileSystemEntry, prefix: string): Promise<void> {
+    if (entry.isFile) {
+      const file = await new Promise<File>((resolve, reject) => {
+        (entry as FileSystemFileEntry).file(resolve, reject);
+      });
+      collected.push({
+        file,
+        relativePath: prefix ? `${prefix}/${file.name}` : file.name,
+      });
+    } else if (entry.isDirectory) {
+      const reader = (entry as FileSystemDirectoryEntry).createReader();
+      const nextPrefix = prefix ? `${prefix}/${entry.name}` : entry.name;
+      const readBatch = (): Promise<FileSystemEntry[]> =>
+        new Promise((resolve, reject) => reader.readEntries(resolve, reject));
+
+      let batch = await readBatch();
+      while (batch.length > 0) {
+        for (const child of batch) {
+          await traverse(child, nextPrefix);
+        }
+        batch = await readBatch();
+      }
+    }
+  }
+
+  for (const entry of entries) {
+    await traverse(entry, "");
+  }
+  return collected;
 }
 
 function FileTypeIcon({ mime, name }: { mime: string; name: string }) {
-  if (mime.startsWith("image/")) return <FileImage className="w-5 h-5 text-[#0f766e]" />;
-  if (mime.startsWith("video/")) return <FileVideo className="w-5 h-5 text-[#b45309]" />;
-  if (mime.startsWith("audio/")) return <FileAudio className="w-5 h-5 text-[#0f52ba]" />;
+  if (mime.startsWith("image/")) return <FileImage className="w-5 h-5 text-[#0f766e]" aria-hidden="true" />;
+  if (mime.startsWith("video/")) return <FileVideo className="w-5 h-5 text-[#b45309]" aria-hidden="true" />;
+  if (mime.startsWith("audio/")) return <FileAudio className="w-5 h-5 text-[#0f52ba]" aria-hidden="true" />;
   if (mime === "application/pdf" || mime.startsWith("text/markdown")) {
-    return <FileText className="w-5 h-5 text-[#b91c1c]" />;
+    return <FileText className="w-5 h-5 text-[#b91c1c]" aria-hidden="true" />;
   }
   if (/\.(json|ts|tsx|js|jsx|css|html|py|sql)$/i.test(name) || mime === "application/json") {
-    return <FileCode className="w-5 h-5 text-[#0f52ba]" />;
+    return <FileCode className="w-5 h-5 text-[#0f52ba]" aria-hidden="true" />;
   }
-  return <FileIcon className="w-5 h-5 text-[var(--ink-muted)]" />;
+  return <FileIcon className="w-5 h-5 text-[var(--ink-muted)]" aria-hidden="true" />;
 }
 
-export function DriveWorkspace({ user, initialUsage, onLogout }: DriveWorkspaceProps) {
+export function DriveWorkspace({ user, initialUsage, onLogout, onUserDeleted }: DriveWorkspaceProps) {
   const [section, setSection] = useState<Section>("my-drive");
   const [currentFolderId, setCurrentFolderId] = useState<string | null>(null);
   const [folders, setFolders] = useState<DriveFolder[]>([]);
@@ -74,6 +133,7 @@ export function DriveWorkspace({ user, initialUsage, onLogout }: DriveWorkspaceP
   const [breadcrumbs, setBreadcrumbs] = useState<Array<{ id: string; name: string }>>([]);
   const [usage, setUsage] = useState<StorageUsage>(initialUsage);
   const [activities, setActivities] = useState<ActivityItem[]>([]);
+  const [systemLogs, setSystemLogs] = useState<SystemLogItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
   const [dragActive, setDragActive] = useState(false);
@@ -84,6 +144,8 @@ export function DriveWorkspace({ user, initialUsage, onLogout }: DriveWorkspaceP
 
   const [previewFile, setPreviewFile] = useState<DriveFile | null>(null);
   const [shareTarget, setShareTarget] = useState<{ type: "file" | "folder"; id: string; name: string } | null>(null);
+  const [aiOpen, setAiOpen] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false);
   const [newFolderOpen, setNewFolderOpen] = useState(false);
   const [newFolderName, setNewFolderName] = useState("");
   const [renameTarget, setRenameTarget] = useState<{ type: "file" | "folder"; id: string; name: string } | null>(null);
@@ -91,6 +153,7 @@ export function DriveWorkspace({ user, initialUsage, onLogout }: DriveWorkspaceP
   const [toast, setToast] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const folderInputRef = useRef<HTMLInputElement>(null);
 
   function showToast(msg: string) {
     setToast(msg);
@@ -106,7 +169,14 @@ export function DriveWorkspace({ user, initialUsage, onLogout }: DriveWorkspaceP
           const data = await res.json();
           setActivities(data.logs ?? []);
         }
-        setLoading(false);
+        return;
+      }
+      if (section === "logs" && !searchQuery.trim()) {
+        const res = await fetch("/api/logs");
+        if (res.ok) {
+          const data = await res.json();
+          setSystemLogs(data.logs ?? []);
+        }
         return;
       }
       const params = new URLSearchParams();
@@ -137,9 +207,8 @@ export function DriveWorkspace({ user, initialUsage, onLogout }: DriveWorkspaceP
     return () => clearTimeout(timer);
   }, [fetchItems, searchQuery]);
 
-  async function handleUploadFiles(fileList: FileList | File[]) {
-    const list = Array.from(fileList);
-    if (list.length === 0) return;
+  async function uploadEntries(entries: DroppedEntryFile[]) {
+    if (entries.length === 0) return;
     setUploading(true);
     setNewMenuOpen(false);
     try {
@@ -147,8 +216,9 @@ export function DriveWorkspace({ user, initialUsage, onLogout }: DriveWorkspaceP
       if (currentFolderId && (section === "my-drive" || section === "shared")) {
         formData.set("folderId", currentFolderId);
       }
-      for (const f of list) {
-        formData.append("files", f);
+      for (const item of entries) {
+        formData.append("files", item.file);
+        formData.append("relativePaths", item.relativePath);
       }
       const res = await fetch("/api/files/upload", {
         method: "POST",
@@ -160,13 +230,21 @@ export function DriveWorkspace({ user, initialUsage, onLogout }: DriveWorkspaceP
         return;
       }
       if (data.usage) setUsage(data.usage);
-      showToast(`Uploaded ${list.length} ${list.length === 1 ? "file" : "files"}.`);
+      showToast(`Uploaded ${entries.length} ${entries.length === 1 ? "file" : "files"}.`);
       fetchItems();
     } catch {
       showToast("Network error during upload.");
     } finally {
       setUploading(false);
     }
+  }
+
+  function handleInputFiles(fileList: FileList | File[]) {
+    const entries = Array.from(fileList).map((file) => ({
+      file,
+      relativePath: (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name,
+    }));
+    uploadEntries(entries);
   }
 
   async function handleCreateFolder(e: React.FormEvent) {
@@ -241,6 +319,15 @@ export function DriveWorkspace({ user, initialUsage, onLogout }: DriveWorkspaceP
     }
   }
 
+  async function handleDeleteLog(id?: string) {
+    const url = id ? `/api/logs?id=${encodeURIComponent(id)}` : "/api/logs?all=1";
+    const res = await fetch(url, { method: "DELETE" });
+    if (res.ok) {
+      showToast(id ? "Log entry deleted." : "All logs cleared.");
+      fetchItems();
+    }
+  }
+
   function switchSection(next: Section) {
     setSection(next);
     setCurrentFolderId(null);
@@ -251,12 +338,13 @@ export function DriveWorkspace({ user, initialUsage, onLogout }: DriveWorkspaceP
   const quotaPct = Math.min(100, Math.round((usage.usedBytes / Math.max(usage.quotaBytes, 1)) * 100));
 
   const navItems: Array<{ id: Section; label: string; icon: React.ReactNode }> = [
-    { id: "my-drive", label: "My Drive", icon: <HardDrive className="w-4 h-4" /> },
-    { id: "shared", label: "Shared with me", icon: <Users className="w-4 h-4" /> },
-    { id: "recent", label: "Recent", icon: <Clock className="w-4 h-4" /> },
-    { id: "starred", label: "Starred", icon: <Star className="w-4 h-4" /> },
-    { id: "activity", label: "Activity", icon: <Activity className="w-4 h-4" /> },
-    { id: "trash", label: "Trash", icon: <Trash2 className="w-4 h-4" /> },
+    { id: "my-drive", label: "My Drive", icon: <HardDrive className="w-4 h-4" aria-hidden="true" /> },
+    { id: "shared", label: "Shared with me", icon: <Users className="w-4 h-4" aria-hidden="true" /> },
+    { id: "recent", label: "Recent", icon: <Clock className="w-4 h-4" aria-hidden="true" /> },
+    { id: "starred", label: "Starred", icon: <Star className="w-4 h-4" aria-hidden="true" /> },
+    { id: "activity", label: "Activity", icon: <Activity className="w-4 h-4" aria-hidden="true" /> },
+    { id: "logs", label: "Logs", icon: <ScrollText className="w-4 h-4" aria-hidden="true" /> },
+    { id: "trash", label: "Trash", icon: <Trash2 className="w-4 h-4" aria-hidden="true" /> },
   ];
 
   const sectionTitle = searchQuery.trim()
@@ -273,19 +361,18 @@ export function DriveWorkspace({ user, initialUsage, onLogout }: DriveWorkspaceP
       onDragLeave={(e) => {
         if (e.currentTarget === e.target) setDragActive(false);
       }}
-      onDrop={(e) => {
+      onDrop={async (e) => {
         e.preventDefault();
         setDragActive(false);
-        if (e.dataTransfer.files?.length) {
-          handleUploadFiles(e.dataTransfer.files);
-        }
+        const dropped = await readDataTransferFiles(e.dataTransfer);
+        if (dropped.length > 0) uploadEntries(dropped);
       }}
     >
       {dragActive && (
         <div className="fixed inset-0 z-50 bg-[var(--accent)]/15 border-4 border-dashed border-[var(--accent)] flex items-center justify-center pointer-events-none">
           <div className="bg-[var(--surface)] px-8 py-6 rounded-2xl shadow-xl text-center">
-            <Upload className="w-8 h-8 text-[var(--accent)] mx-auto mb-2" />
-            <div className="text-base font-semibold">Drop files to upload to f0undr Drive</div>
+            <Upload className="w-8 h-8 text-[var(--accent)] mx-auto mb-2" aria-hidden="true" />
+            <div className="text-base font-semibold">Drop files or folders to upload to f0undr Drive</div>
           </div>
         </div>
       )}
@@ -296,12 +383,22 @@ export function DriveWorkspace({ user, initialUsage, onLogout }: DriveWorkspaceP
         multiple
         className="hidden"
         onChange={(e) => {
-          if (e.target.files) handleUploadFiles(e.target.files);
+          if (e.target.files) handleInputFiles(e.target.files);
+          e.target.value = "";
+        }}
+      />
+      <input
+        ref={folderInputRef}
+        type="file"
+        multiple
+        {...({ webkitdirectory: "", directory: "" } as React.InputHTMLAttributes<HTMLInputElement>)}
+        className="hidden"
+        onChange={(e) => {
+          if (e.target.files) handleInputFiles(e.target.files);
           e.target.value = "";
         }}
       />
 
-      {/* Mobile Drawer Backdrop */}
       {mobileMenuOpen && (
         <div
           className="fixed inset-0 z-40 bg-black/40 lg:hidden"
@@ -311,6 +408,7 @@ export function DriveWorkspace({ user, initialUsage, onLogout }: DriveWorkspaceP
 
       {/* Sidebar */}
       <aside
+        aria-label="Primary Drive Navigation"
         className={`fixed lg:static inset-y-0 left-0 z-40 w-64 bg-[var(--surface)] border-r border-[var(--line)] flex flex-col justify-between p-4 transition-transform duration-200 ${
           mobileMenuOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"
         }`}
@@ -319,9 +417,12 @@ export function DriveWorkspace({ user, initialUsage, onLogout }: DriveWorkspaceP
           <div className="flex items-center justify-between px-2 py-1.5 mb-5">
             <div className="flex items-center gap-2.5">
               <div className="w-8 h-8 rounded-lg bg-[var(--accent)] text-white flex items-center justify-center">
-                <HardDrive className="w-4 h-4" />
+                <HardDrive className="w-4 h-4" aria-hidden="true" />
               </div>
-              <span className="font-semibold text-base tracking-tight">f0undr Drive</span>
+              <div>
+                <span className="font-semibold text-base tracking-tight block leading-none">f0undr Drive</span>
+                <span className="text-[11px] text-[var(--ink-muted)]">by f0undr Team</span>
+              </div>
             </div>
             <button
               type="button"
@@ -339,7 +440,7 @@ export function DriveWorkspace({ user, initialUsage, onLogout }: DriveWorkspaceP
               onClick={() => setNewMenuOpen((v) => !v)}
               className="w-full py-2.5 px-4 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-sm font-medium flex items-center justify-center gap-2 shadow-xs transition-colors"
             >
-              <Plus className="w-4 h-4" />
+              <Plus className="w-4 h-4" aria-hidden="true" />
               <span>{uploading ? "Uploading..." : "New"}</span>
             </button>
 
@@ -353,8 +454,19 @@ export function DriveWorkspace({ user, initialUsage, onLogout }: DriveWorkspaceP
                   }}
                   className="w-full px-3.5 py-2 text-left text-sm hover:bg-[var(--surface-muted)] flex items-center gap-2.5"
                 >
-                  <Upload className="w-4 h-4 text-[var(--accent)]" />
-                  <span>Upload files</span>
+                  <Upload className="w-4 h-4 text-[var(--accent)]" aria-hidden="true" />
+                  <span>Upload files (ZIP, PDF, Sheets...)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNewMenuOpen(false);
+                    folderInputRef.current?.click();
+                  }}
+                  className="w-full px-3.5 py-2 text-left text-sm hover:bg-[var(--surface-muted)] flex items-center gap-2.5"
+                >
+                  <Folder className="w-4 h-4 text-[var(--accent)]" aria-hidden="true" />
+                  <span>Upload folder</span>
                 </button>
                 <button
                   type="button"
@@ -364,7 +476,7 @@ export function DriveWorkspace({ user, initialUsage, onLogout }: DriveWorkspaceP
                   }}
                   className="w-full px-3.5 py-2 text-left text-sm hover:bg-[var(--surface-muted)] flex items-center gap-2.5"
                 >
-                  <FolderPlus className="w-4 h-4 text-[var(--accent)]" />
+                  <FolderPlus className="w-4 h-4 text-[var(--accent)]" aria-hidden="true" />
                   <span>New folder</span>
                 </button>
               </div>
@@ -390,12 +502,25 @@ export function DriveWorkspace({ user, initialUsage, onLogout }: DriveWorkspaceP
                 </button>
               );
             })}
+
+            <button
+              type="button"
+              onClick={() => {
+                setAiOpen(true);
+                setMobileMenuOpen(false);
+              }}
+              className="w-full px-3 py-2 rounded-lg text-sm font-medium flex items-center gap-3 text-[var(--ink-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--ink)] transition-colors"
+            >
+              <Bot className="w-4 h-4 text-[var(--accent)]" aria-hidden="true" />
+              <span>f0undr AI</span>
+            </button>
+
             {user.role === "admin" && (
               <Link
                 href="/admin"
                 className="w-full px-3 py-2 rounded-lg text-sm font-medium flex items-center gap-3 text-[var(--ink-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--ink)] transition-colors"
               >
-                <Shield className="w-4 h-4 text-[var(--accent)]" />
+                <Shield className="w-4 h-4 text-[var(--accent)]" aria-hidden="true" />
                 <span>Admin Panel</span>
               </Link>
             )}
@@ -424,15 +549,26 @@ export function DriveWorkspace({ user, initialUsage, onLogout }: DriveWorkspaceP
               <div className="text-xs font-semibold text-[var(--ink)] truncate">{user.name}</div>
               <div className="text-[11px] text-[var(--ink-muted)] truncate">{user.email}</div>
             </div>
-            <button
-              type="button"
-              onClick={onLogout}
-              title="Sign out"
-              aria-label="Sign out"
-              className="p-1.5 rounded-lg text-[var(--ink-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--ink)]"
-            >
-              <LogOut className="w-4 h-4" />
-            </button>
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                onClick={() => setAccountOpen(true)}
+                title="Account and privacy settings"
+                aria-label="Account and privacy settings"
+                className="p-1.5 rounded-lg text-[var(--ink-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--ink)]"
+              >
+                <Settings className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={onLogout}
+                title="Sign out"
+                aria-label="Sign out"
+                className="p-1.5 rounded-lg text-[var(--ink-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--ink)]"
+              >
+                <LogOut className="w-4 h-4" />
+              </button>
+            </div>
           </div>
         </div>
       </aside>
@@ -451,12 +587,16 @@ export function DriveWorkspace({ user, initialUsage, onLogout }: DriveWorkspaceP
             </button>
 
             <div className="relative flex-1 max-w-xl">
-              <Search className="w-4 h-4 text-[var(--ink-muted)] absolute left-3 top-2.5" />
+              <Search className="w-4 h-4 text-[var(--ink-muted)] absolute left-3 top-2.5" aria-hidden="true" />
+              <label htmlFor="drive-search" className="sr-only">
+                Search in Drive
+              </label>
               <input
+                id="drive-search"
                 type="search"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search in Drive..."
+                placeholder="Search files and folders..."
                 className="w-full pl-9 pr-3 py-2 text-sm rounded-lg bg-[var(--bg)] border border-[var(--line)] focus:bg-[var(--surface)]"
               />
             </div>
@@ -465,10 +605,18 @@ export function DriveWorkspace({ user, initialUsage, onLogout }: DriveWorkspaceP
           <div className="flex items-center gap-2">
             <button
               type="button"
+              onClick={() => setAiOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[var(--line)] bg-[var(--surface)] hover:bg-[var(--surface-muted)] text-xs font-medium"
+            >
+              <Bot className="w-3.5 h-3.5 text-[var(--accent)]" aria-hidden="true" />
+              <span className="hidden sm:inline">Talk to f0undr AI</span>
+            </button>
+            <button
+              type="button"
               onClick={() => fileInputRef.current?.click()}
               className="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[var(--line)] bg-[var(--surface)] hover:bg-[var(--surface-muted)] text-xs font-medium"
             >
-              <Upload className="w-3.5 h-3.5" />
+              <Upload className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Upload</span>
             </button>
             <div className="flex rounded-lg border border-[var(--line)] p-0.5 bg-[var(--bg)]">
@@ -497,7 +645,6 @@ export function DriveWorkspace({ user, initialUsage, onLogout }: DriveWorkspaceP
         </header>
 
         <main className="flex-1 p-4 sm:p-6 max-w-7xl w-full mx-auto">
-          {/* Breadcrumbs & Title */}
           <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
             <div className="flex items-center flex-wrap gap-1.5 text-sm">
               <button
@@ -511,7 +658,7 @@ export function DriveWorkspace({ user, initialUsage, onLogout }: DriveWorkspaceP
               </button>
               {breadcrumbs.map((crumb) => (
                 <React.Fragment key={crumb.id}>
-                  <ChevronRight className="w-4 h-4 text-[var(--ink-muted)]" />
+                  <ChevronRight className="w-4 h-4 text-[var(--ink-muted)]" aria-hidden="true" />
                   <button
                     type="button"
                     onClick={() => setCurrentFolderId(crumb.id)}
@@ -524,13 +671,34 @@ export function DriveWorkspace({ user, initialUsage, onLogout }: DriveWorkspaceP
             </div>
 
             {section === "my-drive" && !searchQuery && (
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => folderInputRef.current?.click()}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--line)] bg-[var(--surface)] hover:bg-[var(--surface-muted)] text-xs font-medium"
+                >
+                  <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Upload folder</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setNewFolderOpen(true)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--line)] bg-[var(--surface)] hover:bg-[var(--surface-muted)] text-xs font-medium"
+                >
+                  <FolderPlus className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>New folder</span>
+                </button>
+              </div>
+            )}
+
+            {section === "logs" && systemLogs.length > 0 && !searchQuery && (
               <button
                 type="button"
-                onClick={() => setNewFolderOpen(true)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--line)] bg-[var(--surface)] hover:bg-[var(--surface-muted)] text-xs font-medium"
+                onClick={() => handleDeleteLog()}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--danger)]/30 bg-[var(--danger-soft)]/50 hover:bg-[var(--danger-soft)] text-[var(--danger)] text-xs font-medium"
               >
-                <FolderPlus className="w-3.5 h-3.5" />
-                <span>New folder</span>
+                <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Clear all logs</span>
               </button>
             )}
           </div>
@@ -538,46 +706,96 @@ export function DriveWorkspace({ user, initialUsage, onLogout }: DriveWorkspaceP
           {loading ? (
             <div className="py-16 text-center text-sm text-[var(--ink-muted)]">Loading workspace...</div>
           ) : section === "activity" && !searchQuery.trim() ? (
-            <div className="bg-[var(--surface)] border border-[var(--line)] rounded-xl divide-y divide-[var(--line)]">
-              {activities.length === 0 ? (
-                <div className="p-8 text-center text-sm text-[var(--ink-muted)]">No activity recorded yet.</div>
-              ) : (
-                activities.map((act) => (
-                  <div key={act.id} className="px-4 py-3 flex items-center justify-between gap-4 text-sm">
-                    <div className="min-w-0">
-                      <span className="font-medium text-[var(--ink)] capitalize">
-                        {act.action.replace("_", " ")}
-                      </span>{" "}
-                      <span className="text-[var(--ink-muted)]">{act.resource_type}</span>{" "}
-                      <span className="font-medium text-[var(--ink)]">{act.resource_name}</span>
-                      {act.details && <span className="text-xs text-[var(--ink-muted)] ml-2">({act.details})</span>}
+            <div className="space-y-3">
+              <p className="text-xs text-[var(--ink-muted)]">
+                Immutable workspace audit trail. Activity records cannot be deleted.
+              </p>
+              <div className="bg-[var(--surface)] border border-[var(--line)] rounded-xl divide-y divide-[var(--line)]">
+                {activities.length === 0 ? (
+                  <div className="p-8 text-center text-sm text-[var(--ink-muted)]">No activity recorded yet.</div>
+                ) : (
+                  activities.map((act) => (
+                    <div key={act.id} className="px-4 py-3 flex items-center justify-between gap-4 text-sm">
+                      <div className="min-w-0">
+                        <span className="font-medium text-[var(--ink)] capitalize">
+                          {act.action.replace(/_/g, " ")}
+                        </span>{" "}
+                        <span className="text-[var(--ink-muted)]">{act.resource_type}</span>{" "}
+                        <span className="font-medium text-[var(--ink)]">{act.resource_name}</span>
+                        {act.details && <span className="text-xs text-[var(--ink-muted)] ml-2">({act.details})</span>}
+                      </div>
+                      <span className="text-xs text-[var(--ink-muted)] shrink-0">
+                        {formatRelativeDate(act.created_at)}
+                      </span>
                     </div>
-                    <span className="text-xs text-[var(--ink-muted)] shrink-0">
-                      {formatRelativeDate(act.created_at)}
-                    </span>
-                  </div>
-                ))
-              )}
+                  ))
+                )}
+              </div>
+            </div>
+          ) : section === "logs" && !searchQuery.trim() ? (
+            <div className="space-y-3">
+              <p className="text-xs text-[var(--ink-muted)]">
+                Operational event logs (sessions, uploads, AI queries). You can delete individual entries or clear all logs.
+              </p>
+              <div className="bg-[var(--surface)] border border-[var(--line)] rounded-xl divide-y divide-[var(--line)]">
+                {systemLogs.length === 0 ? (
+                  <div className="p-8 text-center text-sm text-[var(--ink-muted)]">No logs recorded yet.</div>
+                ) : (
+                  systemLogs.map((log) => (
+                    <div key={log.id} className="px-4 py-3 flex items-center justify-between gap-4 text-sm">
+                      <div className="min-w-0">
+                        <span className="text-xs font-mono px-2 py-0.5 rounded bg-[var(--surface-muted)] text-[var(--ink)] mr-2">
+                          {log.event}
+                        </span>
+                        <span className="text-[var(--ink)]">{log.message}</span>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="text-xs text-[var(--ink-muted)]">
+                          {formatRelativeDate(log.created_at)}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteLog(log.id)}
+                          aria-label="Delete log entry"
+                          title="Delete log entry"
+                          className="p-1.5 rounded-md hover:bg-[var(--danger-soft)] text-[var(--ink-muted)] hover:text-[var(--danger)]"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
             </div>
           ) : folders.length === 0 && files.length === 0 ? (
             <div className="bg-[var(--surface)] border border-dashed border-[var(--line)] rounded-2xl p-12 text-center">
-              <Upload className="w-8 h-8 text-[var(--ink-muted)] mx-auto mb-3" />
-              <h3 className="text-base font-medium text-[var(--ink)]">
+              <Upload className="w-8 h-8 text-[var(--ink-muted)] mx-auto mb-3" aria-hidden="true" />
+              <h2 className="text-base font-medium text-[var(--ink)]">
                 {section === "trash" ? "Trash is empty" : "Nothing here yet"}
-              </h3>
+              </h2>
               <p className="mt-1 text-sm text-[var(--ink-muted)]">
                 {section === "trash"
-                  ? "Deleted files and folders stay here until you empty or restore them."
-                  : "Drag and drop files here or click Upload to add content."}
+                  ? "Deleted files and folders stay here until you restore or permanently delete them."
+                  : "Drag and drop files or folders here, or upload ZIP archives, PDFs, spreadsheets, and documents."}
               </p>
               {section !== "trash" && (
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="mt-4 px-4 py-2 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-sm font-medium"
-                >
-                  Upload files
-                </button>
+                <div className="mt-4 flex flex-wrap justify-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="px-4 py-2 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-sm font-medium"
+                  >
+                    Upload files
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => folderInputRef.current?.click()}
+                    className="px-4 py-2 rounded-lg border border-[var(--line)] bg-[var(--surface)] hover:bg-[var(--surface-muted)] text-sm font-medium"
+                  >
+                    Upload folder
+                  </button>
+                </div>
               )}
             </div>
           ) : viewMode === "grid" ? (
@@ -601,7 +819,7 @@ export function DriveWorkspace({ user, initialUsage, onLogout }: DriveWorkspaceP
                           }}
                           className="flex items-center gap-3 min-w-0 flex-1 text-left"
                         >
-                          <Folder className="w-5 h-5 text-[var(--accent)] shrink-0 fill-[var(--accent-soft)]" />
+                          <Folder className="w-5 h-5 text-[var(--accent)] shrink-0 fill-[var(--accent-soft)]" aria-hidden="true" />
                           <div className="min-w-0">
                             <div className="text-sm font-medium text-[var(--ink)] truncate">{folder.name}</div>
                             {folder.shared_by_name && (
@@ -617,6 +835,7 @@ export function DriveWorkspace({ user, initialUsage, onLogout }: DriveWorkspaceP
                               <button
                                 type="button"
                                 onClick={() => handleTrash("folder", folder.id, false)}
+                                aria-label={`Restore ${folder.name}`}
                                 title="Restore"
                                 className="p-1.5 rounded-md hover:bg-[var(--surface-muted)] text-[var(--ink-muted)]"
                               >
@@ -625,6 +844,7 @@ export function DriveWorkspace({ user, initialUsage, onLogout }: DriveWorkspaceP
                               <button
                                 type="button"
                                 onClick={() => handlePermanentDelete("folder", folder.id)}
+                                aria-label={`Delete ${folder.name} forever`}
                                 title="Delete forever"
                                 className="p-1.5 rounded-md hover:bg-[var(--danger-soft)] text-[var(--danger)]"
                               >
@@ -636,6 +856,7 @@ export function DriveWorkspace({ user, initialUsage, onLogout }: DriveWorkspaceP
                               <button
                                 type="button"
                                 onClick={() => handleToggleStar("folder", folder.id, folder.is_starred)}
+                                aria-label={`Star ${folder.name}`}
                                 title="Star"
                                 className="p-1.5 rounded-md hover:bg-[var(--surface-muted)]"
                               >
@@ -650,6 +871,7 @@ export function DriveWorkspace({ user, initialUsage, onLogout }: DriveWorkspaceP
                                 onClick={() =>
                                   setShareTarget({ type: "folder", id: folder.id, name: folder.name })
                                 }
+                                aria-label={`Share ${folder.name}`}
                                 title="Share"
                                 className="p-1.5 rounded-md hover:bg-[var(--surface-muted)] text-[var(--ink-muted)]"
                               >
@@ -661,6 +883,7 @@ export function DriveWorkspace({ user, initialUsage, onLogout }: DriveWorkspaceP
                                   setRenameTarget({ type: "folder", id: folder.id, name: folder.name });
                                   setRenameValue(folder.name);
                                 }}
+                                aria-label={`Rename ${folder.name}`}
                                 title="Rename"
                                 className="p-1.5 rounded-md hover:bg-[var(--surface-muted)] text-[var(--ink-muted)]"
                               >
@@ -670,6 +893,7 @@ export function DriveWorkspace({ user, initialUsage, onLogout }: DriveWorkspaceP
                                 <button
                                   type="button"
                                   onClick={() => handleTrash("folder", folder.id, true)}
+                                  aria-label={`Move ${folder.name} to trash`}
                                   title="Move to trash"
                                   className="p-1.5 rounded-md hover:bg-[var(--danger-soft)] text-[var(--ink-muted)] hover:text-[var(--danger)]"
                                 >
@@ -703,7 +927,7 @@ export function DriveWorkspace({ user, initialUsage, onLogout }: DriveWorkspaceP
                             {file.mime_type.startsWith("image/") ? (
                               <img
                                 src={`/api/files/${file.id}/content`}
-                                alt={file.name}
+                                alt={`Preview thumbnail of ${file.name}`}
                                 className="w-full h-full object-cover"
                               />
                             ) : (
@@ -743,6 +967,7 @@ export function DriveWorkspace({ user, initialUsage, onLogout }: DriveWorkspaceP
                                 <button
                                   type="button"
                                   onClick={() => setPreviewFile(file)}
+                                  aria-label={`Preview ${file.name}`}
                                   title="Preview"
                                   className="p-1.5 rounded-md hover:bg-[var(--surface-muted)] text-[var(--ink-muted)]"
                                 >
@@ -750,6 +975,7 @@ export function DriveWorkspace({ user, initialUsage, onLogout }: DriveWorkspaceP
                                 </button>
                                 <a
                                   href={`/api/files/${file.id}/content?download=1`}
+                                  aria-label={`Download ${file.name}`}
                                   title="Download"
                                   className="p-1.5 rounded-md hover:bg-[var(--surface-muted)] text-[var(--ink-muted)]"
                                 >
@@ -760,6 +986,7 @@ export function DriveWorkspace({ user, initialUsage, onLogout }: DriveWorkspaceP
                                   onClick={() =>
                                     setShareTarget({ type: "file", id: file.id, name: file.name })
                                   }
+                                  aria-label={`Share ${file.name}`}
                                   title="Share"
                                   className="p-1.5 rounded-md hover:bg-[var(--surface-muted)] text-[var(--ink-muted)]"
                                 >
@@ -770,6 +997,7 @@ export function DriveWorkspace({ user, initialUsage, onLogout }: DriveWorkspaceP
                                 <button
                                   type="button"
                                   onClick={() => handleToggleStar("file", file.id, file.is_starred)}
+                                  aria-label={`Star ${file.name}`}
                                   title="Star"
                                   className="p-1.5 rounded-md hover:bg-[var(--surface-muted)]"
                                 >
@@ -785,6 +1013,7 @@ export function DriveWorkspace({ user, initialUsage, onLogout }: DriveWorkspaceP
                                     setRenameTarget({ type: "file", id: file.id, name: file.name });
                                     setRenameValue(file.name);
                                   }}
+                                  aria-label={`Rename ${file.name}`}
                                   title="Rename"
                                   className="p-1.5 rounded-md hover:bg-[var(--surface-muted)] text-[var(--ink-muted)]"
                                 >
@@ -794,6 +1023,7 @@ export function DriveWorkspace({ user, initialUsage, onLogout }: DriveWorkspaceP
                                   <button
                                     type="button"
                                     onClick={() => handleTrash("file", file.id, true)}
+                                    aria-label={`Move ${file.name} to trash`}
                                     title="Move to trash"
                                     className="p-1.5 rounded-md hover:bg-[var(--danger-soft)] text-[var(--ink-muted)] hover:text-[var(--danger)]"
                                   >
@@ -835,7 +1065,7 @@ export function DriveWorkspace({ user, initialUsage, onLogout }: DriveWorkspaceP
                           }}
                           className="flex items-center gap-2.5 font-medium text-[var(--ink)] hover:text-[var(--accent)]"
                         >
-                          <Folder className="w-4 h-4 text-[var(--accent)] fill-[var(--accent-soft)]" />
+                          <Folder className="w-4 h-4 text-[var(--accent)] fill-[var(--accent-soft)]" aria-hidden="true" />
                           <span>{folder.name}</span>
                         </button>
                       </td>
@@ -848,6 +1078,7 @@ export function DriveWorkspace({ user, initialUsage, onLogout }: DriveWorkspaceP
                           <>
                             <button
                               type="button"
+                              aria-label={`Restore ${folder.name}`}
                               onClick={() => handleTrash("folder", folder.id, false)}
                               className="p-1.5 rounded hover:bg-[var(--surface-muted)]"
                             >
@@ -855,6 +1086,7 @@ export function DriveWorkspace({ user, initialUsage, onLogout }: DriveWorkspaceP
                             </button>
                             <button
                               type="button"
+                              aria-label={`Delete ${folder.name} permanently`}
                               onClick={() => handlePermanentDelete("folder", folder.id)}
                               className="p-1.5 rounded hover:bg-[var(--danger-soft)] text-[var(--danger)]"
                             >
@@ -865,6 +1097,7 @@ export function DriveWorkspace({ user, initialUsage, onLogout }: DriveWorkspaceP
                           <>
                             <button
                               type="button"
+                              aria-label={`Share ${folder.name}`}
                               onClick={() => setShareTarget({ type: "folder", id: folder.id, name: folder.name })}
                               className="p-1.5 rounded hover:bg-[var(--surface-muted)] text-[var(--ink-muted)]"
                             >
@@ -873,6 +1106,7 @@ export function DriveWorkspace({ user, initialUsage, onLogout }: DriveWorkspaceP
                             {folder.access_role === "owner" && (
                               <button
                                 type="button"
+                                aria-label={`Trash ${folder.name}`}
                                 onClick={() => handleTrash("folder", folder.id, true)}
                                 className="p-1.5 rounded hover:bg-[var(--danger-soft)] text-[var(--ink-muted)] hover:text-[var(--danger)]"
                               >
@@ -907,6 +1141,7 @@ export function DriveWorkspace({ user, initialUsage, onLogout }: DriveWorkspaceP
                           <>
                             <button
                               type="button"
+                              aria-label={`Restore ${file.name}`}
                               onClick={() => handleTrash("file", file.id, false)}
                               className="p-1.5 rounded hover:bg-[var(--surface-muted)]"
                             >
@@ -914,6 +1149,7 @@ export function DriveWorkspace({ user, initialUsage, onLogout }: DriveWorkspaceP
                             </button>
                             <button
                               type="button"
+                              aria-label={`Delete ${file.name} permanently`}
                               onClick={() => handlePermanentDelete("file", file.id)}
                               className="p-1.5 rounded hover:bg-[var(--danger-soft)] text-[var(--danger)]"
                             >
@@ -924,12 +1160,14 @@ export function DriveWorkspace({ user, initialUsage, onLogout }: DriveWorkspaceP
                           <>
                             <a
                               href={`/api/files/${file.id}/content?download=1`}
+                              aria-label={`Download ${file.name}`}
                               className="inline-block p-1.5 rounded hover:bg-[var(--surface-muted)] text-[var(--ink-muted)]"
                             >
                               <Download className="w-4 h-4" />
                             </a>
                             <button
                               type="button"
+                              aria-label={`Share ${file.name}`}
                               onClick={() => setShareTarget({ type: "file", id: file.id, name: file.name })}
                               className="p-1.5 rounded hover:bg-[var(--surface-muted)] text-[var(--ink-muted)]"
                             >
@@ -938,6 +1176,7 @@ export function DriveWorkspace({ user, initialUsage, onLogout }: DriveWorkspaceP
                             {file.access_role === "owner" && (
                               <button
                                 type="button"
+                                aria-label={`Trash ${file.name}`}
                                 onClick={() => handleTrash("file", file.id, true)}
                                 className="p-1.5 rounded hover:bg-[var(--danger-soft)] text-[var(--ink-muted)] hover:text-[var(--danger)]"
                               >
@@ -954,6 +1193,8 @@ export function DriveWorkspace({ user, initialUsage, onLogout }: DriveWorkspaceP
             </div>
           )}
         </main>
+
+        <LegalFooter />
       </div>
 
       {/* New Folder Modal */}
@@ -1043,8 +1284,17 @@ export function DriveWorkspace({ user, initialUsage, onLogout }: DriveWorkspaceP
 
       <ShareModal target={shareTarget} onClose={() => setShareTarget(null)} />
 
+      <FounderAiDrawer open={aiOpen} onClose={() => setAiOpen(false)} />
+
+      <AccountModal
+        open={accountOpen}
+        user={user}
+        onClose={() => setAccountOpen(false)}
+        onDeleted={onUserDeleted}
+      />
+
       {toast && (
-        <div className="fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-xl bg-[#111827] text-white text-sm shadow-lg">
+        <div role="status" className="fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-xl bg-[#111827] text-white text-sm shadow-lg">
           {toast}
         </div>
       )}

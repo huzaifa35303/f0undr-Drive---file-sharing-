@@ -1,6 +1,6 @@
 # f0undr Drive
 
-Google Drive-style cloud file storage and sharing platform with a **Next.js Web App + REST API** (`web/`) and an **Expo React Native Mobile App** (`mobile/`).
+Cloud file storage and sharing platform by **f0undr Team (`f0undr`)**, including a **Next.js Web App + PWA + Admin Panel** (`web/`) and an **Expo React Native Mobile App** (`mobile/`).
 
 ## Quick Start (Web + API)
 
@@ -10,10 +10,15 @@ pnpm install
 pnpm dev
 ```
 
-Open `http://localhost:3030`.
+Open `http://localhost:3030`. On initial launch with an empty database, the first registered account becomes the workspace Administrator.
 
-- **Demo Account:** `demo@f0undr.drive` / `demo1234` (or click **Continue as Demo Workspace**)
-- **Collaborator Account:** `alex@f0undr.drive` / `demo1234` (use this to test person-to-person sharing)
+## Features
+- Upload files, nested folders, ZIP archives, spreadsheets, PDFs, Markdown, media, and documents
+- Direct user-to-user sharing and public `/s/<token>` share links with password and expiry controls
+- Built-in **f0undr AI** assistant drawer for querying your Drive workspace
+- Immutable **Activity** audit log and user-deletable **Logs**
+- **Admin Panel** (`/admin`) for provisioning accounts, setting storage quotas, and inspecting user files, links, activity, and logs
+- Full compliance pages (`/privacy`, `/terms`, `/refund`, `/cookie-policy`, `/unsubscribe`), cookie notice, and self-service account/data deletion
 
 ## Mobile App (Expo / React Native)
 
@@ -22,5 +27,3 @@ cd mobile
 npm install
 npx expo start
 ```
-
-The mobile client connects to the same `/api/auth`, `/api/items`, `/api/files/upload`, `/api/shares`, and `/api/files/[id]/content` endpoints using bearer token auth.

@@ -12,6 +12,7 @@ export interface AuthUser {
   name: string;
   role: "admin" | "user";
   storageQuotaBytes: number;
+  marketingOptIn: boolean;
   createdAt: string;
 }
 
@@ -59,7 +60,7 @@ export function getUserFromToken(token: string | undefined | null): AuthUser | n
   const db = getDb();
   const row = db
     .prepare(
-      `SELECT u.id, u.email, u.name, u.role, u.storage_quota_bytes, u.created_at, s.expires_at
+      `SELECT u.id, u.email, u.name, u.role, u.storage_quota_bytes, u.marketing_opt_in, u.created_at, s.expires_at
        FROM sessions s
        JOIN users u ON u.id = s.user_id
        WHERE s.token_hash = ?`
@@ -71,6 +72,7 @@ export function getUserFromToken(token: string | undefined | null): AuthUser | n
         name: string;
         role: string;
         storage_quota_bytes: number;
+        marketing_opt_in: number;
         created_at: string;
         expires_at: string;
       }
@@ -88,6 +90,7 @@ export function getUserFromToken(token: string | undefined | null): AuthUser | n
     name: row.name,
     role: row.role === "admin" ? "admin" : "user",
     storageQuotaBytes: row.storage_quota_bytes,
+    marketingOptIn: row.marketing_opt_in === 1,
     createdAt: row.created_at,
   };
 }

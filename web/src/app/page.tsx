@@ -7,6 +7,7 @@ import { DriveWorkspace } from "@/components/DriveWorkspace";
 
 export default function HomePage() {
   const [checking, setChecking] = useState(true);
+  const [hasUsers, setHasUsers] = useState(true);
   const [user, setUser] = useState<DriveUser | null>(null);
   const [usage, setUsage] = useState<StorageUsage>({
     usedBytes: 0,
@@ -18,6 +19,7 @@ export default function HomePage() {
     fetch("/api/auth")
       .then((r) => r.json())
       .then((data) => {
+        setHasUsers(Boolean(data.hasUsers));
         if (data.user) {
           setUser(data.user);
           if (data.usage) setUsage(data.usage);
@@ -33,6 +35,7 @@ export default function HomePage() {
       body: JSON.stringify({ action: "logout" }),
     });
     setUser(null);
+    setHasUsers(true);
   }
 
   if (checking) {
@@ -46,13 +49,24 @@ export default function HomePage() {
   if (!user) {
     return (
       <AuthScreen
+        hasUsers={hasUsers}
         onAuthenticated={(u, s) => {
           setUser(u);
+          setHasUsers(true);
           if (s) setUsage(s);
         }}
       />
     );
   }
 
-  return <DriveWorkspace user={user} initialUsage={usage} onLogout={handleLogout} />;
+  return (
+    <DriveWorkspace
+      user={user}
+      initialUsage={usage}
+      onLogout={handleLogout}
+      onUserDeleted={() => {
+        setUser(null);
+      }}
+    />
+  );
 }

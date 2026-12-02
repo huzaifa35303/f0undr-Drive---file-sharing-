@@ -200,7 +200,7 @@ export function ShareModal({ target, onClose }: ShareModalProps) {
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="alex@f0undr.drive"
+                placeholder="teammate@domain.com"
                 className="flex-1 px-3 py-2 text-sm rounded-lg border border-[var(--line)] bg-[var(--surface)]"
               />
               <select

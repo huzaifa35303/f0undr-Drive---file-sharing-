@@ -4,7 +4,16 @@ export interface DriveUser {
   name: string;
   role: "admin" | "user";
   storageQuotaBytes: number;
+  marketingOptIn?: boolean;
   createdAt: string;
+}
+
+export interface SystemLogItem {
+  id: string;
+  level: "info" | "warn" | "error";
+  event: string;
+  message: string;
+  created_at: string;
 }
 
 export interface StorageUsage {

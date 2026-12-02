@@ -5,12 +5,15 @@ import Link from "next/link";
 import {
   Activity,
   ArrowLeft,
+  Download,
   Files,
+  Folder,
   HardDrive,
   Link2,
   Lock,
   Plus,
   RefreshCw,
+  ScrollText,
   Shield,
   Trash2,
   Users,
@@ -84,7 +87,46 @@ interface AdminShareRow {
   owner_email: string;
 }
 
+interface InspectedUserDetails {
+  user: AdminUserRow;
+  folders: Array<{ id: string; name: string; updated_at: string; trashed_at: string | null }>;
+  files: Array<{
+    id: string;
+    name: string;
+    mime_type: string;
+    size_bytes: number;
+    trashed_at: string | null;
+    updated_at: string;
+  }>;
+  shareLinks: Array<{
+    id: string;
+    token: string;
+    resource_type: string;
+    resource_name: string;
+    permission: string;
+    has_password: number;
+    download_count: number;
+    created_at: string;
+  }>;
+  activities: Array<{
+    id: string;
+    action: string;
+    resource_type: string;
+    resource_name: string;
+    details: string | null;
+    created_at: string;
+  }>;
+  logs: Array<{
+    id: string;
+    level: string;
+    event: string;
+    message: string;
+    created_at: string;
+  }>;
+}
+
 type AdminTab = "users" | "files" | "links" | "logs";
+type InspectorTab = "files" | "links" | "activity" | "logs";
 
 export function AdminDashboard({ currentUser }: { currentUser: DriveUser }) {
   const [tab, setTab] = useState<AdminTab>("users");
@@ -95,6 +137,10 @@ export function AdminDashboard({ currentUser }: { currentUser: DriveUser }) {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [toast, setToast] = useState<string | null>(null);
+
+  const [inspectedUser, setInspectedUser] = useState<InspectedUserDetails | null>(null);
+  const [inspectorTab, setInspectorTab] = useState<InspectorTab>("files");
+  const [loadingInspector, setLoadingInspector] = useState(false);
 
   const [createOpen, setCreateOpen] = useState(false);
   const [newName, setNewName] = useState("");
@@ -134,6 +180,31 @@ export function AdminDashboard({ currentUser }: { currentUser: DriveUser }) {
   useEffect(() => {
     loadAll();
   }, [loadAll]);
+
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        setInspectedUser(null);
+        setCreateOpen(false);
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  async function openUserInspector(userId: string) {
+    setLoadingInspector(true);
+    setInspectorTab("files");
+    try {
+      const res = await fetch(`/api/admin/users/${userId}`);
+      if (res.ok) {
+        const data = await res.json();
+        setInspectedUser(data);
+      }
+    } finally {
+      setLoadingInspector(false);
+    }
+  }
 
   async function handleCreateUser(e: React.FormEvent) {
     e.preventDefault();
@@ -184,6 +255,7 @@ export function AdminDashboard({ currentUser }: { currentUser: DriveUser }) {
       showToast(data.error ?? "Delete failed.");
       return;
     }
+    if (inspectedUser?.user.id === id) setInspectedUser(null);
     showToast(`Deleted ${email}.`);
     loadAll();
   }
@@ -193,6 +265,7 @@ export function AdminDashboard({ currentUser }: { currentUser: DriveUser }) {
     if (res.ok) {
       showToast(`Purged ${name}.`);
       loadAll();
+      if (inspectedUser) openUserInspector(inspectedUser.user.id);
     }
   }
 
@@ -201,6 +274,7 @@ export function AdminDashboard({ currentUser }: { currentUser: DriveUser }) {
     if (res.ok) {
       showToast("Share link revoked.");
       loadAll();
+      if (inspectedUser) openUserInspector(inspectedUser.user.id);
     }
   }
 
@@ -227,12 +301,12 @@ export function AdminDashboard({ currentUser }: { currentUser: DriveUser }) {
             href="/"
             className="px-3 py-1.5 rounded-lg border border-[var(--line)] bg-[var(--surface)] hover:bg-[var(--surface-muted)] text-xs font-medium flex items-center gap-1.5"
           >
-            <ArrowLeft className="w-3.5 h-3.5" />
+            <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Back to Drive</span>
           </Link>
           <div className="flex items-center gap-2">
-            <Shield className="w-4 h-4 text-[var(--accent)]" />
-            <span className="font-semibold text-base">Admin Panel</span>
+            <Shield className="w-4 h-4 text-[var(--accent)]" aria-hidden="true" />
+            <span className="font-semibold text-base">f0undr Drive Admin Panel</span>
           </div>
         </div>
 
@@ -242,7 +316,7 @@ export function AdminDashboard({ currentUser }: { currentUser: DriveUser }) {
             onClick={loadAll}
             className="px-3 py-1.5 rounded-lg border border-[var(--line)] bg-[var(--surface)] hover:bg-[var(--surface-muted)] text-xs font-medium flex items-center gap-1.5"
           >
-            <RefreshCw className="w-3.5 h-3.5" />
+            <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Refresh</span>
           </button>
           <span className="hidden sm:inline-block text-xs text-[var(--ink-muted)]">
@@ -257,7 +331,7 @@ export function AdminDashboard({ currentUser }: { currentUser: DriveUser }) {
           <div className="bg-[var(--surface)] border border-[var(--line)] rounded-xl p-4">
             <div className="flex items-center justify-between text-xs text-[var(--ink-muted)]">
               <span>Accounts</span>
-              <Users className="w-4 h-4 text-[var(--accent)]" />
+              <Users className="w-4 h-4 text-[var(--accent)]" aria-hidden="true" />
             </div>
             <div className="mt-2 text-2xl font-semibold">{metrics?.totalUsers ?? 0}</div>
             <div className="mt-1 text-xs text-[var(--ink-muted)]">
@@ -268,7 +342,7 @@ export function AdminDashboard({ currentUser }: { currentUser: DriveUser }) {
           <div className="bg-[var(--surface)] border border-[var(--line)] rounded-xl p-4">
             <div className="flex items-center justify-between text-xs text-[var(--ink-muted)]">
               <span>Storage Used</span>
-              <HardDrive className="w-4 h-4 text-[var(--accent)]" />
+              <HardDrive className="w-4 h-4 text-[var(--accent)]" aria-hidden="true" />
             </div>
             <div className="mt-2 text-2xl font-semibold">{formatBytes(metrics?.totalUsedBytes ?? 0)}</div>
             <div className="mt-1 text-xs text-[var(--ink-muted)]">
@@ -279,7 +353,7 @@ export function AdminDashboard({ currentUser }: { currentUser: DriveUser }) {
           <div className="bg-[var(--surface)] border border-[var(--line)] rounded-xl p-4">
             <div className="flex items-center justify-between text-xs text-[var(--ink-muted)]">
               <span>Files &amp; Folders</span>
-              <Files className="w-4 h-4 text-[var(--accent)]" />
+              <Files className="w-4 h-4 text-[var(--accent)]" aria-hidden="true" />
             </div>
             <div className="mt-2 text-2xl font-semibold">{metrics?.totalFiles ?? 0} files</div>
             <div className="mt-1 text-xs text-[var(--ink-muted)]">
@@ -290,7 +364,7 @@ export function AdminDashboard({ currentUser }: { currentUser: DriveUser }) {
           <div className="bg-[var(--surface)] border border-[var(--line)] rounded-xl p-4">
             <div className="flex items-center justify-between text-xs text-[var(--ink-muted)]">
               <span>Public Share Links</span>
-              <Link2 className="w-4 h-4 text-[var(--accent)]" />
+              <Link2 className="w-4 h-4 text-[var(--accent)]" aria-hidden="true" />
             </div>
             <div className="mt-2 text-2xl font-semibold">{metrics?.activeLinks ?? 0}</div>
             <div className="mt-1 text-xs text-[var(--ink-muted)]">
@@ -312,22 +386,10 @@ export function AdminDashboard({ currentUser }: { currentUser: DriveUser }) {
               </div>
             </div>
             <div className="h-2.5 rounded-full bg-[var(--surface-muted)] overflow-hidden flex">
-              <div
-                style={{ width: `${(breakdown.docsBytes / totalUsed) * 100}%` }}
-                className="bg-[#0f52ba]"
-              />
-              <div
-                style={{ width: `${(breakdown.imagesBytes / totalUsed) * 100}%` }}
-                className="bg-[#0f766e]"
-              />
-              <div
-                style={{ width: `${(breakdown.mediaBytes / totalUsed) * 100}%` }}
-                className="bg-[#b45309]"
-              />
-              <div
-                style={{ width: `${(breakdown.otherBytes / totalUsed) * 100}%` }}
-                className="bg-[#64748b]"
-              />
+              <div style={{ width: `${(breakdown.docsBytes / totalUsed) * 100}%` }} className="bg-[#0f52ba]" />
+              <div style={{ width: `${(breakdown.imagesBytes / totalUsed) * 100}%` }} className="bg-[#0f766e]" />
+              <div style={{ width: `${(breakdown.mediaBytes / totalUsed) * 100}%` }} className="bg-[#b45309]" />
+              <div style={{ width: `${(breakdown.otherBytes / totalUsed) * 100}%` }} className="bg-[#64748b]" />
             </div>
           </div>
         )}
@@ -339,7 +401,7 @@ export function AdminDashboard({ currentUser }: { currentUser: DriveUser }) {
               { id: "users" as const, label: `Users (${users.length})` },
               { id: "files" as const, label: `Files (${files.length})` },
               { id: "links" as const, label: `Share Links (${shareLinks.length})` },
-              { id: "logs" as const, label: "Audit Log" },
+              { id: "logs" as const, label: "System Activity" },
             ].map((item) => (
               <button
                 key={item.id}
@@ -372,7 +434,7 @@ export function AdminDashboard({ currentUser }: { currentUser: DriveUser }) {
                 onClick={() => setCreateOpen(true)}
                 className="px-3.5 py-2 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-medium flex items-center gap-1.5"
               >
-                <Plus className="w-3.5 h-3.5" />
+                <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Add user</span>
               </button>
             )}
@@ -383,71 +445,94 @@ export function AdminDashboard({ currentUser }: { currentUser: DriveUser }) {
         {loading && !overview ? (
           <div className="py-16 text-center text-sm text-[var(--ink-muted)]">Loading admin telemetry...</div>
         ) : tab === "users" ? (
-          <div className="bg-[var(--surface)] border border-[var(--line)] rounded-xl overflow-x-auto">
-            <table className="w-full text-sm text-left">
-              <thead className="bg-[var(--bg)] border-b border-[var(--line)] text-xs text-[var(--ink-muted)]">
-                <tr>
-                  <th className="py-3 px-4 font-medium">User</th>
-                  <th className="py-3 px-4 font-medium">Role</th>
-                  <th className="py-3 px-4 font-medium">Storage Usage</th>
-                  <th className="py-3 px-4 font-medium">Quota</th>
-                  <th className="py-3 px-4 font-medium text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--line)]">
-                {filteredUsers.map((u) => {
-                  const quotaGb = Math.max(1, Math.round(u.storage_quota_bytes / (1024 * 1024 * 1024)));
-                  return (
-                    <tr key={u.id} className="hover:bg-[var(--bg)]">
-                      <td className="py-3 px-4">
-                        <div className="font-medium text-[var(--ink)]">{u.name}</div>
-                        <div className="text-xs text-[var(--ink-muted)]">{u.email}</div>
-                      </td>
-                      <td className="py-3 px-4">
-                        <select
-                          value={u.role}
-                          disabled={u.id === currentUser.id}
-                          onChange={(e) =>
-                            handleUpdateUser(u.id, { role: e.target.value as "admin" | "user" })
-                          }
-                          className="px-2.5 py-1 text-xs rounded-md border border-[var(--line)] bg-[var(--surface)] disabled:opacity-60"
-                        >
-                          <option value="user">User</option>
-                          <option value="admin">Admin</option>
-                        </select>
-                      </td>
-                      <td className="py-3 px-4 text-xs text-[var(--ink-muted)]">
-                        {formatBytes(u.used_bytes)} · {u.file_count} files · {u.folder_count} folders
-                      </td>
-                      <td className="py-3 px-4">
-                        <select
-                          value={String(quotaGb)}
-                          onChange={(e) => handleUpdateUser(u.id, { quotaGb: Number(e.target.value) })}
-                          className="px-2.5 py-1 text-xs rounded-md border border-[var(--line)] bg-[var(--surface)]"
-                        >
-                          <option value="1">1 GB</option>
-                          <option value="5">5 GB</option>
-                          <option value="25">25 GB</option>
-                          <option value="100">100 GB</option>
-                          <option value="500">500 GB</option>
-                        </select>
-                      </td>
-                      <td className="py-3 px-4 text-right">
-                        <button
-                          type="button"
-                          disabled={u.id === currentUser.id}
-                          onClick={() => handleDeleteUser(u.id, u.email)}
-                          title={u.id === currentUser.id ? "Cannot delete active admin" : "Delete user"}
-                          className="p-1.5 rounded-md hover:bg-[var(--danger-soft)] text-[var(--ink-muted)] hover:text-[var(--danger)] disabled:opacity-30"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+          <div className="space-y-2">
+            <p className="text-xs text-[var(--ink-muted)]">
+              Click any user to inspect their files, folders, share links, activity, and logs.
+            </p>
+            <div className="bg-[var(--surface)] border border-[var(--line)] rounded-xl overflow-x-auto">
+              <table className="w-full text-sm text-left">
+                <thead className="bg-[var(--bg)] border-b border-[var(--line)] text-xs text-[var(--ink-muted)]">
+                  <tr>
+                    <th className="py-3 px-4 font-medium">User</th>
+                    <th className="py-3 px-4 font-medium">Role</th>
+                    <th className="py-3 px-4 font-medium">Storage Usage</th>
+                    <th className="py-3 px-4 font-medium">Quota</th>
+                    <th className="py-3 px-4 font-medium text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--line)]">
+                  {filteredUsers.map((u) => {
+                    const quotaGb = Math.max(1, Math.round(u.storage_quota_bytes / (1024 * 1024 * 1024)));
+                    return (
+                      <tr key={u.id} className="hover:bg-[var(--bg)]">
+                        <td className="py-3 px-4">
+                          <button
+                            type="button"
+                            onClick={() => openUserInspector(u.id)}
+                            className="text-left group"
+                          >
+                            <div className="font-medium text-[var(--accent)] group-hover:underline">
+                              {u.name}
+                            </div>
+                            <div className="text-xs text-[var(--ink-muted)]">{u.email}</div>
+                          </button>
+                        </td>
+                        <td className="py-3 px-4">
+                          <select
+                            aria-label={`Role for ${u.email}`}
+                            value={u.role}
+                            disabled={u.id === currentUser.id}
+                            onChange={(e) =>
+                              handleUpdateUser(u.id, { role: e.target.value as "admin" | "user" })
+                            }
+                            className="px-2.5 py-1 text-xs rounded-md border border-[var(--line)] bg-[var(--surface)] disabled:opacity-60"
+                          >
+                            <option value="user">User</option>
+                            <option value="admin">Admin</option>
+                          </select>
+                        </td>
+                        <td className="py-3 px-4 text-xs text-[var(--ink-muted)]">
+                          {formatBytes(u.used_bytes)} · {u.file_count} files · {u.folder_count} folders
+                        </td>
+                        <td className="py-3 px-4">
+                          <select
+                            aria-label={`Storage quota for ${u.email}`}
+                            value={String(quotaGb)}
+                            onChange={(e) => handleUpdateUser(u.id, { quotaGb: Number(e.target.value) })}
+                            className="px-2.5 py-1 text-xs rounded-md border border-[var(--line)] bg-[var(--surface)]"
+                          >
+                            <option value="1">1 GB</option>
+                            <option value="5">5 GB</option>
+                            <option value="25">25 GB</option>
+                            <option value="100">100 GB</option>
+                            <option value="500">500 GB</option>
+                          </select>
+                        </td>
+                        <td className="py-3 px-4 text-right space-x-2">
+                          <button
+                            type="button"
+                            onClick={() => openUserInspector(u.id)}
+                            className="px-2.5 py-1 rounded-md border border-[var(--line)] bg-[var(--surface)] hover:bg-[var(--surface-muted)] text-xs font-medium"
+                          >
+                            Inspect
+                          </button>
+                          <button
+                            type="button"
+                            disabled={u.id === currentUser.id}
+                            onClick={() => handleDeleteUser(u.id, u.email)}
+                            aria-label={`Delete ${u.email}`}
+                            title={u.id === currentUser.id ? "Cannot delete active admin" : "Delete user"}
+                            className="p-1.5 rounded-md hover:bg-[var(--danger-soft)] text-[var(--ink-muted)] hover:text-[var(--danger)] disabled:opacity-30"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           </div>
         ) : tab === "files" ? (
           <div className="bg-[var(--surface)] border border-[var(--line)] rounded-xl overflow-x-auto">
@@ -485,6 +570,7 @@ export function AdminDashboard({ currentUser }: { currentUser: DriveUser }) {
                       <button
                         type="button"
                         onClick={() => handlePurgeFile(f.id, f.name)}
+                        aria-label={`Purge ${f.name}`}
                         title="Purge file"
                         className="p-1.5 rounded-md hover:bg-[var(--danger-soft)] text-[var(--ink-muted)] hover:text-[var(--danger)]"
                       >
@@ -532,7 +618,7 @@ export function AdminDashboard({ currentUser }: { currentUser: DriveUser }) {
                       <span className="capitalize">{link.permission}</span>
                       {link.has_password === 1 && (
                         <span className="inline-flex items-center gap-1 ml-2 text-[var(--warning)]">
-                          <Lock className="w-3 h-3" /> Protected
+                          <Lock className="w-3 h-3" aria-hidden="true" /> Protected
                         </span>
                       )}
                     </td>
@@ -541,6 +627,7 @@ export function AdminDashboard({ currentUser }: { currentUser: DriveUser }) {
                       <button
                         type="button"
                         onClick={() => handleRevokeLink(link.id)}
+                        aria-label={`Revoke link ${link.token}`}
                         className="p-1.5 rounded-md hover:bg-[var(--danger-soft)] text-[var(--ink-muted)] hover:text-[var(--danger)]"
                         title="Revoke link"
                       >
@@ -565,7 +652,7 @@ export function AdminDashboard({ currentUser }: { currentUser: DriveUser }) {
               <div key={log.id} className="px-4 py-3 flex items-center justify-between gap-4 text-sm">
                 <div className="min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <Activity className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
+                    <Activity className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" aria-hidden="true" />
                     <span className="font-medium">{log.user_email}</span>
                     <span className="text-[var(--ink-muted)] capitalize">{log.action.replace(/_/g, " ")}</span>
                     <span className="font-medium truncate">{log.resource_name}</span>
@@ -581,6 +668,213 @@ export function AdminDashboard({ currentUser }: { currentUser: DriveUser }) {
         )}
       </main>
 
+      {/* User Inspector Modal */}
+      {(inspectedUser || loadingInspector) && (
+        <div
+          className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="User inspector"
+          onClick={() => setInspectedUser(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-4xl bg-[var(--surface)] border border-[var(--line)] rounded-2xl shadow-2xl overflow-hidden max-h-[88vh] flex flex-col"
+          >
+            <div className="px-6 py-4 border-b border-[var(--line)] flex items-center justify-between">
+              <div>
+                <h2 className="text-base font-semibold text-[var(--ink)]">
+                  {inspectedUser ? inspectedUser.user.name : "Loading user..."}
+                </h2>
+                {inspectedUser && (
+                  <p className="text-xs text-[var(--ink-muted)]">
+                    {inspectedUser.user.email} · {inspectedUser.files.length} files ·{" "}
+                    {inspectedUser.folders.length} folders · {inspectedUser.shareLinks.length} share links
+                  </p>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setInspectedUser(null)}
+                aria-label="Close user inspector"
+                className="px-3 py-1.5 rounded-lg border border-[var(--line)] hover:bg-[var(--surface-muted)] text-xs font-medium flex items-center gap-1"
+              >
+                <X className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Close</span>
+              </button>
+            </div>
+
+            {loadingInspector ? (
+              <div className="p-12 text-center text-sm text-[var(--ink-muted)]">Loading user records...</div>
+            ) : inspectedUser ? (
+              <>
+                <div className="px-6 pt-3 border-b border-[var(--line)] flex gap-2 bg-[var(--bg)]">
+                  {[
+                    { id: "files" as const, label: `Files & Folders (${inspectedUser.files.length + inspectedUser.folders.length})` },
+                    { id: "links" as const, label: `Share Links (${inspectedUser.shareLinks.length})` },
+                    { id: "activity" as const, label: `Activity (${inspectedUser.activities.length})` },
+                    { id: "logs" as const, label: `Logs (${inspectedUser.logs.length})` },
+                  ].map((t) => (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => setInspectorTab(t.id)}
+                      className={`px-3 py-2 text-xs font-medium border-b-2 transition-colors ${
+                        inspectorTab === t.id
+                          ? "border-[var(--accent)] text-[var(--accent)]"
+                          : "border-transparent text-[var(--ink-muted)] hover:text-[var(--ink)]"
+                      }`}
+                    >
+                      {t.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="p-6 overflow-y-auto flex-1 space-y-3">
+                  {inspectorTab === "files" && (
+                    <div className="space-y-4">
+                      {inspectedUser.folders.length > 0 && (
+                        <div>
+                          <h3 className="text-xs font-semibold text-[var(--ink-muted)] mb-2">Folders</h3>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            {inspectedUser.folders.map((fld) => (
+                              <div
+                                key={fld.id}
+                                className="p-3 rounded-lg border border-[var(--line)] bg-[var(--bg)] flex items-center justify-between text-xs"
+                              >
+                                <span className="flex items-center gap-2 font-medium">
+                                  <Folder className="w-4 h-4 text-[var(--accent)]" aria-hidden="true" />
+                                  {fld.name}
+                                </span>
+                                <span className="text-[var(--ink-muted)]">{formatRelativeDate(fld.updated_at)}</span>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      <div>
+                        <h3 className="text-xs font-semibold text-[var(--ink-muted)] mb-2">Files</h3>
+                        {inspectedUser.files.length === 0 ? (
+                          <p className="text-xs text-[var(--ink-muted)]">No files uploaded.</p>
+                        ) : (
+                          <div className="divide-y divide-[var(--line)] border border-[var(--line)] rounded-xl">
+                            {inspectedUser.files.map((f) => (
+                              <div key={f.id} className="p-3 flex items-center justify-between gap-3 text-xs">
+                                <div className="min-w-0">
+                                  <div className="font-medium text-[var(--ink)] truncate">{f.name}</div>
+                                  <div className="text-[var(--ink-muted)]">
+                                    {formatBytes(f.size_bytes)} · {f.mime_type}
+                                    {f.trashed_at ? " · Trashed" : ""}
+                                  </div>
+                                </div>
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                  <a
+                                    href={`/api/files/${f.id}/content?download=1`}
+                                    className="p-1.5 rounded hover:bg-[var(--surface-muted)] text-[var(--ink-muted)]"
+                                    title="Download"
+                                    aria-label={`Download ${f.name}`}
+                                  >
+                                    <Download className="w-4 h-4" />
+                                  </a>
+                                  <button
+                                    type="button"
+                                    onClick={() => handlePurgeFile(f.id, f.name)}
+                                    className="p-1.5 rounded hover:bg-[var(--danger-soft)] text-[var(--danger)]"
+                                    title="Purge file"
+                                    aria-label={`Purge ${f.name}`}
+                                  >
+                                    <Trash2 className="w-4 h-4" />
+                                  </button>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {inspectorTab === "links" && (
+                    <div className="space-y-2">
+                      {inspectedUser.shareLinks.length === 0 ? (
+                        <p className="text-xs text-[var(--ink-muted)]">No share links created by this user.</p>
+                      ) : (
+                        inspectedUser.shareLinks.map((l) => (
+                          <div
+                            key={l.id}
+                            className="p-3 rounded-lg border border-[var(--line)] bg-[var(--bg)] flex items-center justify-between text-xs"
+                          >
+                            <div>
+                              <div className="font-medium text-[var(--ink)]">{l.resource_name}</div>
+                              <div className="font-mono text-[var(--accent)]">/s/{l.token}</div>
+                              <div className="text-[var(--ink-muted)]">
+                                {l.permission} · {l.download_count} downloads
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handleRevokeLink(l.id)}
+                              className="px-2.5 py-1 rounded bg-[var(--danger-soft)] text-[var(--danger)] font-medium"
+                            >
+                              Revoke
+                            </button>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  )}
+
+                  {inspectorTab === "activity" && (
+                    <div className="divide-y divide-[var(--line)] border border-[var(--line)] rounded-xl">
+                      {inspectedUser.activities.length === 0 ? (
+                        <div className="p-6 text-center text-xs text-[var(--ink-muted)]">No activity recorded.</div>
+                      ) : (
+                        inspectedUser.activities.map((a) => (
+                          <div key={a.id} className="p-3 flex items-center justify-between gap-3 text-xs">
+                            <div>
+                              <span className="font-medium capitalize">{a.action.replace(/_/g, " ")}</span>{" "}
+                              <span className="text-[var(--ink-muted)]">{a.resource_type}</span>{" "}
+                              <span className="font-medium">{a.resource_name}</span>
+                            </div>
+                            <span className="text-[var(--ink-muted)] shrink-0">
+                              {formatRelativeDate(a.created_at)}
+                            </span>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  )}
+
+                  {inspectorTab === "logs" && (
+                    <div className="divide-y divide-[var(--line)] border border-[var(--line)] rounded-xl">
+                      {inspectedUser.logs.length === 0 ? (
+                        <div className="p-6 text-center text-xs text-[var(--ink-muted)]">No system logs for this user.</div>
+                      ) : (
+                        inspectedUser.logs.map((lg) => (
+                          <div key={lg.id} className="p-3 flex items-center justify-between gap-3 text-xs">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <ScrollText className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" aria-hidden="true" />
+                              <span className="font-mono px-1.5 py-0.5 rounded bg-[var(--surface-muted)]">
+                                {lg.event}
+                              </span>
+                              <span className="truncate">{lg.message}</span>
+                            </div>
+                            <span className="text-[var(--ink-muted)] shrink-0">
+                              {formatRelativeDate(lg.created_at)}
+                            </span>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  )}
+                </div>
+              </>
+            ) : null}
+          </div>
+        </div>
+      )}
+
       {createOpen && (
         <div
           className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
@@ -595,6 +889,7 @@ export function AdminDashboard({ currentUser }: { currentUser: DriveUser }) {
               <h2 className="text-base font-semibold">Provision User Account</h2>
               <button
                 type="button"
+                aria-label="Close modal"
                 onClick={() => setCreateOpen(false)}
                 className="p-1.5 rounded-lg hover:bg-[var(--surface-muted)]"
               >
@@ -620,8 +915,8 @@ export function AdminDashboard({ currentUser }: { currentUser: DriveUser }) {
             <input
               type="password"
               required
-              minLength={6}
-              placeholder="Password (min 6 chars)"
+              minLength={8}
+              placeholder="Password (min 8 chars)"
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}
               className="w-full px-3 py-2 text-sm rounded-lg border border-[var(--line)]"
@@ -644,6 +939,7 @@ export function AdminDashboard({ currentUser }: { currentUser: DriveUser }) {
                 <option value="5">5 GB Quota</option>
                 <option value="25">25 GB Quota</option>
                 <option value="100">100 GB Quota</option>
+                <option value="500">500 GB Quota</option>
               </select>
             </div>
             <div className="flex justify-end gap-2 pt-2">
@@ -666,7 +962,7 @@ export function AdminDashboard({ currentUser }: { currentUser: DriveUser }) {
       )}
 
       {toast && (
-        <div className="fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-xl bg-[#111827] text-white text-sm shadow-lg">
+        <div role="status" className="fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-xl bg-[#111827] text-white text-sm shadow-lg">
           {toast}
         </div>
       )}

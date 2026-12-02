@@ -47,6 +47,19 @@ export function logActivity(
   ).run(crypto.randomUUID(), userId, action, resourceType, resourceId, resourceName, details ?? null, new Date().toISOString());
 }
 
+export function logSystemEvent(
+  userId: string,
+  event: string,
+  message: string,
+  level: "info" | "warn" | "error" = "info"
+): void {
+  const db = getDb();
+  db.prepare(
+    `INSERT INTO system_logs (id, user_id, level, event, message, created_at)
+     VALUES (?, ?, ?, ?, ?, ?)`
+  ).run(crypto.randomUUID(), userId, level, event, message, new Date().toISOString());
+}
+
 export function getUserStorageUsage(userId: string): { usedBytes: number; quotaBytes: number; fileCount: number } {
   const db = getDb();
   const usage = db
