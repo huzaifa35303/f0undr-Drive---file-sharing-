@@ -9,13 +9,28 @@ const globalForS3 = globalThis as typeof globalThis & {
   __f0undrDriveS3?: S3Client;
 };
 
-export function isCloudStorageEnabled(): boolean {
+export function isS3StorageEnabled(): boolean {
   return Boolean(
     process.env.S3_BUCKET &&
       process.env.S3_ACCESS_KEY_ID &&
       process.env.S3_SECRET_ACCESS_KEY &&
       process.env.S3_ENDPOINT
   );
+}
+
+export function isSupabaseStorageEnabled(): boolean {
+  return Boolean(process.env.SUPABASE_URL && process.env.SUPABASE_SECRET_KEY);
+}
+
+export function isCloudStorageEnabled(): boolean {
+  return isS3StorageEnabled() || isSupabaseStorageEnabled();
+}
+
+function getSupabaseStorageConfig(): { base: string; key: string; bucket: string } {
+  const url = (process.env.SUPABASE_URL || "").replace(/\/$/, "");
+  const key = process.env.SUPABASE_SECRET_KEY || "";
+  const bucket = process.env.SUPABASE_STORAGE_BUCKET || "f0undr-drive";
+  return { base: `${url}/storage/v1`, key, bucket };
 }
 
 function getS3Client(): S3Client {
@@ -51,13 +66,31 @@ export async function createPresignedUploadUrl(
   storageKey: string,
   mimeType: string
 ): Promise<string> {
-  const client = getS3Client();
-  const cmd = new PutObjectCommand({
-    Bucket: process.env.S3_BUCKET!,
-    Key: storageKey,
-    ContentType: mimeType,
+  if (isS3StorageEnabled()) {
+    const client = getS3Client();
+    const cmd = new PutObjectCommand({
+      Bucket: process.env.S3_BUCKET!,
+      Key: storageKey,
+      ContentType: mimeType,
+    });
+    return getSignedUrl(client, cmd, { expiresIn: 900 });
+  }
+
+  const { base, key, bucket } = getSupabaseStorageConfig();
+  const res = await fetch(`${base}/object/upload/sign/${bucket}/${storageKey}`, {
+    method: "POST",
+    headers: {
+      apikey: key,
+      Authorization: `Bearer ${key}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({}),
   });
-  return getSignedUrl(client, cmd, { expiresIn: 900 });
+  const data = (await res.json()) as { url?: string; error?: string; message?: string };
+  if (!res.ok || !data.url) {
+    throw new Error(data.message || data.error || "Failed to create Supabase upload URL");
+  }
+  return `${base}${data.url}`;
 }
 
 export async function createPresignedDownloadUrl(
@@ -65,17 +98,36 @@ export async function createPresignedDownloadUrl(
   filename: string,
   download: boolean
 ): Promise<string> {
-  const client = getS3Client();
-  const encodedName = encodeURIComponent(filename);
-  const disposition = download
-    ? `attachment; filename*=UTF-8''${encodedName}`
-    : `inline; filename*=UTF-8''${encodedName}`;
-  const cmd = new GetObjectCommand({
-    Bucket: process.env.S3_BUCKET!,
-    Key: storageKey,
-    ResponseContentDisposition: disposition,
+  if (isS3StorageEnabled()) {
+    const client = getS3Client();
+    const encodedName = encodeURIComponent(filename);
+    const disposition = download
+      ? `attachment; filename*=UTF-8''${encodedName}`
+      : `inline; filename*=UTF-8''${encodedName}`;
+    const cmd = new GetObjectCommand({
+      Bucket: process.env.S3_BUCKET!,
+      Key: storageKey,
+      ResponseContentDisposition: disposition,
+    });
+    return getSignedUrl(client, cmd, { expiresIn: 300 });
+  }
+
+  const { base, key, bucket } = getSupabaseStorageConfig();
+  const res = await fetch(`${base}/object/sign/${bucket}/${storageKey}`, {
+    method: "POST",
+    headers: {
+      apikey: key,
+      Authorization: `Bearer ${key}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ expiresIn: 300 }),
   });
-  return getSignedUrl(client, cmd, { expiresIn: 300 });
+  const data = (await res.json()) as { signedURL?: string; error?: string; message?: string };
+  if (!res.ok || !data.signedURL) {
+    throw new Error(data.message || data.error || "Failed to create Supabase download URL");
+  }
+  const suffix = download ? `&download=${encodeURIComponent(filename)}` : "";
+  return `${base}${data.signedURL}${suffix}`;
 }
 
 export async function saveUploadedBlob(
@@ -89,7 +141,7 @@ export async function saveUploadedBlob(
   const buffer = Buffer.from(arrayBuffer);
   const sha256 = crypto.createHash("sha256").update(buffer).digest("hex");
 
-  if (isCloudStorageEnabled()) {
+  if (isS3StorageEnabled()) {
     const client = getS3Client();
     await client.send(
       new PutObjectCommand({
@@ -99,6 +151,21 @@ export async function saveUploadedBlob(
         ContentType: mimeType,
       })
     );
+  } else if (isSupabaseStorageEnabled()) {
+    const { base, key, bucket } = getSupabaseStorageConfig();
+    const res = await fetch(`${base}/object/${bucket}/${storageKey}`, {
+      method: "POST",
+      headers: {
+        apikey: key,
+        Authorization: `Bearer ${key}`,
+        "Content-Type": mimeType,
+        "x-upsert": "true",
+      },
+      body: buffer,
+    });
+    if (!res.ok) {
+      throw new Error(`Supabase upload failed (${res.status})`);
+    }
   } else {
     const absPath = resolveBlobPath(storageKey);
     fs.mkdirSync(path.dirname(absPath), { recursive: true });
@@ -114,7 +181,7 @@ export async function saveUploadedBlob(
 
 export async function deleteBlob(storageKey: string): Promise<void> {
   try {
-    if (isCloudStorageEnabled()) {
+    if (isS3StorageEnabled()) {
       const client = getS3Client();
       await client.send(
         new DeleteObjectCommand({
@@ -122,6 +189,19 @@ export async function deleteBlob(storageKey: string): Promise<void> {
           Key: storageKey,
         })
       );
+      return;
+    }
+    if (isSupabaseStorageEnabled()) {
+      const { base, key, bucket } = getSupabaseStorageConfig();
+      await fetch(`${base}/object/${bucket}`, {
+        method: "DELETE",
+        headers: {
+          apikey: key,
+          Authorization: `Bearer ${key}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ prefixes: [storageKey] }),
+      });
       return;
     }
     const absPath = resolveBlobPath(storageKey);
@@ -142,7 +222,7 @@ export function readBlobStats(storageKey: string): { absPath: string; size: numb
 }
 
 export async function readTextBlob(storageKey: string, maxBytes = 1200): Promise<string | null> {
-  if (isCloudStorageEnabled()) {
+  if (isS3StorageEnabled()) {
     try {
       const client = getS3Client();
       const res = await client.send(
@@ -154,6 +234,16 @@ export async function readTextBlob(storageKey: string, maxBytes = 1200): Promise
       );
       if (!res.Body) return null;
       return await res.Body.transformToString("utf8");
+    } catch {
+      return null;
+    }
+  }
+  if (isSupabaseStorageEnabled()) {
+    try {
+      const signed = await createPresignedDownloadUrl(storageKey, "preview.txt", false);
+      const res = await fetch(signed);
+      if (!res.ok) return null;
+      return (await res.text()).slice(0, maxBytes);
     } catch {
       return null;
     }
