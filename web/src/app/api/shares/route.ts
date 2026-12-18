@@ -34,7 +34,7 @@ export async function GET(req: NextRequest) {
   const links = await db.queryAll(
     `SELECT id, token, resource_type, resource_id, permission,
             CASE WHEN password_hash IS NOT NULL THEN 1 ELSE 0 END as has_password,
-            expires_at, download_count, created_at
+            expires_at, download_count, created_at, max_downloads, views, last_access, notify
      FROM share_links
      WHERE resource_type = ? AND resource_id = ?
      ORDER BY created_at DESC`,
@@ -63,6 +63,8 @@ export async function POST(req: NextRequest) {
     resourceId?: string;
     permission?: SharePermission;
     password?: string;
+    maxDownloads?: number | null;
+    notify?: boolean;
     expiresInHours?: number | null;
     email?: string;
   };
@@ -128,6 +130,10 @@ export async function POST(req: NextRequest) {
   const token = crypto.randomBytes(12).toString("base64url");
   const id = crypto.randomUUID();
   const now = new Date();
+  const limit = body.maxDownloads ?? null;
+  if (limit !== null && (!Number.isInteger(limit) || limit < 1 || limit > 1000000)) {
+    return NextResponse.json({error:"Enter a limit between 1 and 1,000,000."}, {status:400});
+  }
   const expiresAt =
     typeof body.expiresInHours === "number" && body.expiresInHours > 0
       ? new Date(now.getTime() + body.expiresInHours * 3600 * 1000).toISOString()
@@ -135,9 +141,9 @@ export async function POST(req: NextRequest) {
   const passwordHash = body.password?.trim() ? hashPassword(body.password.trim()) : null;
 
   await db.execute(
-    `INSERT INTO share_links (id, token, resource_type, resource_id, owner_id, permission, password_hash, expires_at, download_count, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`,
-    [id, token, resourceType, resourceId, target.owner_id, permission, passwordHash, expiresAt, now.toISOString()]
+    `INSERT INTO share_links (id, token, resource_type, resource_id, owner_id, permission, password_hash, expires_at, download_count, created_at, max_downloads, notify)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)`,
+    [id, token, resourceType, resourceId, target.owner_id, permission, passwordHash, expiresAt, now.toISOString(), limit, body.notify ? 1 : 0]
   );
 
   await logActivity(

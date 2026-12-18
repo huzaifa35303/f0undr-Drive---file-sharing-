@@ -16,6 +16,7 @@ interface LinkEntry {
   permission: "viewer" | "editor";
   has_password: number;
   expires_at: string | null;
+  max_downloads: number | null; views: number; last_access: string | null; notify: number;
   download_count: number;
   created_at: string;
 }
@@ -42,6 +43,8 @@ export function ShareModal({ target, onClose }: ShareModalProps) {
   const [userPerm, setUserPerm] = useState<"viewer" | "editor">("viewer");
   const [linkPerm, setLinkPerm] = useState<"viewer" | "editor">("viewer");
   const [linkPassword, setLinkPassword] = useState("");
+  const [limit,setLimit] = useState('');
+  const [notify,setNotify] = useState(false);
   const [expiryHours, setExpiryHours] = useState<string>("never");
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
@@ -126,7 +129,7 @@ export function ShareModal({ target, onClose }: ShareModalProps) {
         resourceId: target.id,
         permission: linkPerm,
         password: linkPassword.trim() || undefined,
-        expiresInHours,
+        expiresInHours, maxDownloads: limit ? Number(limit) : null, notify,
       }),
     });
     const data = await res.json();
@@ -135,6 +138,7 @@ export function ShareModal({ target, onClose }: ShareModalProps) {
       return;
     }
     setLinkPassword("");
+    setLimit("");setNotify(false);
     setStatusMsg("Public share link created.");
     loadShares(target);
   }
@@ -253,6 +257,9 @@ export function ShareModal({ target, onClose }: ShareModalProps) {
               <span>Public share links</span>
             </h3>
             <form onSubmit={handleCreateLink} className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <input aria-label="Download limit" type="number" min="1" max="1000000" placeholder="Download limit (optional)" value={limit} onChange={e=>setLimit(e.target.value)} className="min-w-0 border border-[var(--line)] rounded-lg p-2 text-sm"/>
+              <label className="text-xs self-center"><input type="checkbox" checked={notify} onChange={e=>setNotify(e.target.checked)}/> Notify owner in Activity on access</label>
+              {limit && <small>Limited links allow downloads only. Each file request counts.</small>}
               <select
                 value={linkPerm}
                 onChange={(e) => setLinkPerm(e.target.value as "viewer" | "editor")}
@@ -311,7 +318,7 @@ export function ShareModal({ target, onClose }: ShareModalProps) {
                         {link.expires_at && (
                           <span>Expires {new Date(link.expires_at).toLocaleDateString()}</span>
                         )}
-                        <span>{link.download_count} downloads</span>
+                        <span>{link.views} views · {link.download_count}{link.max_downloads ? ' / '+link.max_downloads : ''} downloads {link.last_access && ' · Last access '+new Date(link.last_access).toLocaleString()}</span>
                       </div>
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0">

@@ -3,7 +3,7 @@ import { Readable } from "node:stream";
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { getRequestUser } from "@/lib/auth";
-import { getFileAccess } from "@/lib/drive";
+import { logActivity, getFileAccess } from "@/lib/drive";
 import {
   createPresignedDownloadUrl,
   isCloudStorageEnabled,
@@ -53,10 +53,20 @@ export async function GET(
         ) {
           authorized = true;
         }
-        if (authorized && req.nextUrl.searchParams.get("download") === "1") {
-          await db.execute("UPDATE share_links SET download_count = download_count + 1 WHERE id = ?", [
-            link.id,
-          ]);
+        if (authorized) {
+          const download = req.nextUrl.searchParams.get("download") === "1";
+          if (link.max_downloads && !download) return NextResponse.json({error:"Download only"}, {status:403});
+          if (download) {
+            const claimed = await db.queryOne("UPDATE share_links SET download_count = download_count + 1, last_access = ? WHERE id = ? AND (max_downloads IS NULL OR download_count < max_downloads) RETURNING id", [new Date().toISOString(),link.id]);
+            if (!claimed) return NextResponse.json({error:"Download limit reached"}, {status:410});
+            if (link.notify) await logActivity(link.owner_id,"link_download","file",file.id,file.name,"Public link download requested");
+          }
+          if (link.max_downloads && isCloudStorageEnabled()) {
+            const url = await createPresignedDownloadUrl(file.storage_key,file.name,true);
+            const upstream = await fetch(url,{cache:"no-store"});
+            if (!upstream.ok) return new NextResponse(null,{status:502});
+            return new NextResponse(upstream.body,{headers:{"Content-Type":"application/octet-stream","Content-Disposition":"attachment; filename*=UTF-8''"+encodeURIComponent(file.name),"Cache-Control":"no-store"}});
+          }
         }
       }
     }

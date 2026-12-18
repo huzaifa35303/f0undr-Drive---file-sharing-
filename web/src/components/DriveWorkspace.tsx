@@ -1,5 +1,7 @@
 "use client";
 
+import { DriveTools } from "./DriveTools";
+import { useTransfers } from "./Transfers";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
@@ -136,7 +138,7 @@ export function DriveWorkspace({ user, initialUsage, onLogout, onUserDeleted }: 
   const [activities, setActivities] = useState<ActivityItem[]>([]);
   const [systemLogs, setSystemLogs] = useState<SystemLogItem[]>([]);
   const [loading, setLoading] = useState(true);
-  const [uploading, setUploading] = useState(false);
+
   const [dragActive, setDragActive] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
@@ -160,6 +162,31 @@ export function DriveWorkspace({ user, initialUsage, onLogout, onUserDeleted }: 
     setToast(msg);
     setTimeout(() => setToast((curr) => (curr === msg ? null : curr)), 2800);
   }
+
+  useEffect(() => {
+    let stopped = false;
+    let last: string | undefined;
+    async function checkLinks() {
+      try {
+        const response = await fetch("/api/activity?links=1", {cache:"no-store"});
+        if (!response.ok || stopped) return;
+        const {logs} = await response.json();
+        if (stopped) return;
+        const event = logs?.[0];
+        if (last !== undefined && event && event.id !== last) {
+          showToast(event.action === "link_opened" ? "A public link was opened. See Activity." : "Download requested for " + event.resource_name);
+          if (section === "activity") {
+            const latest = await fetch("/api/activity");
+            if (latest.ok && !stopped) setActivities((await latest.json()).logs);
+          }
+        }
+        last = event?.id ?? "";
+      } catch { /* Retry on the next poll. */ }
+    }
+    void checkLinks();
+    const timer = setInterval(checkLinks, 30000);
+    return () => { stopped = true; clearInterval(timer); };
+  }, [user.id, section]);
 
   const fetchItems = useCallback(async () => {
     setLoading(true);
@@ -208,118 +235,10 @@ export function DriveWorkspace({ user, initialUsage, onLogout, onUserDeleted }: 
     return () => clearTimeout(timer);
   }, [fetchItems, searchQuery]);
 
-  async function uploadEntries(entries: DroppedEntryFile[]) {
-    if (entries.length === 0) return;
-    setUploading(true);
+  const {enqueue, uploading, panel} = useTransfers(fetchItems);
+  function uploadEntries(entries: DroppedEntryFile[]) {
     setNewMenuOpen(false);
-    try {
-      const targetFolderId = currentFolderId && (section === "my-drive" || section === "shared") ? currentFolderId : null;
-      const presignRes = await fetch("/api/files/presign", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          folderId: targetFolderId,
-          items: entries.map((entry) => ({
-            name: entry.file.name,
-            sizeBytes: entry.file.size,
-            mimeType: entry.file.type,
-            relativePath: entry.relativePath,
-          })),
-        }),
-      });
-
-      if (!presignRes.ok) {
-        const err = await presignRes.json();
-        showToast(err.error ?? "Upload failed.");
-        return;
-      }
-
-      const presignData = (await presignRes.json()) as {
-        mode: "presigned" | "direct";
-        ownerId?: string;
-        uploads?: Array<{
-          fileId: string;
-          uploadUrl: string;
-          storageKey: string;
-          targetFolderId: string | null;
-          name: string;
-          mimeType: string;
-          sizeBytes: number;
-        }>;
-      };
-
-      if (presignData.mode === "presigned" && presignData.uploads) {
-        const completed: Array<{
-          fileId: string;
-          storageKey: string;
-          targetFolderId: string | null;
-          name: string;
-          mimeType: string;
-          sizeBytes: number;
-        }> = [];
-
-        for (let i = 0; i < presignData.uploads.length; i++) {
-          const slot = presignData.uploads[i];
-          const putRes = await fetch(slot.uploadUrl, {
-            method: "PUT",
-            headers: { "Content-Type": slot.mimeType },
-            body: entries[i].file,
-          });
-          if (!putRes.ok) {
-            showToast(`Cloud upload failed for ${slot.name}.`);
-            return;
-          }
-          completed.push({
-            fileId: slot.fileId,
-            storageKey: slot.storageKey,
-            targetFolderId: slot.targetFolderId,
-            name: slot.name,
-            mimeType: slot.mimeType,
-            sizeBytes: slot.sizeBytes,
-          });
-        }
-
-        const completeRes = await fetch("/api/files/complete", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ ownerId: presignData.ownerId, items: completed }),
-        });
-        const completeData = await completeRes.json();
-        if (!completeRes.ok) {
-          showToast(completeData.error ?? "Upload completion failed.");
-          return;
-        }
-        if (completeData.usage) setUsage(completeData.usage);
-        showToast(`Uploaded ${entries.length} ${entries.length === 1 ? "file" : "files"}.`);
-        fetchItems();
-        return;
-      }
-
-      const formData = new FormData();
-      if (targetFolderId) {
-        formData.set("folderId", targetFolderId);
-      }
-      for (const item of entries) {
-        formData.append("files", item.file);
-        formData.append("relativePaths", item.relativePath);
-      }
-      const res = await fetch("/api/files/upload", {
-        method: "POST",
-        body: formData,
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        showToast(data.error ?? "Upload failed.");
-        return;
-      }
-      if (data.usage) setUsage(data.usage);
-      showToast(`Uploaded ${entries.length} ${entries.length === 1 ? "file" : "files"}.`);
-      fetchItems();
-    } catch {
-      showToast("Network error during upload.");
-    } finally {
-      setUploading(false);
-    }
+    enqueue(entries, section === "my-drive" || section === "shared" ? currentFolderId : null, section==="shared");
   }
 
   function handleInputFiles(fileList: FileList | File[]) {
@@ -726,6 +645,7 @@ export function DriveWorkspace({ user, initialUsage, onLogout, onUserDeleted }: 
         </header>
 
         <main className="flex-1 p-4 sm:p-6 max-w-7xl w-full mx-auto">
+          {section==="my-drive" && !searchQuery && <DriveTools key={currentFolderId||"root"} files={files} folderId={currentFolderId} preview={setPreviewFile} refresh={fetchItems}/> }
           <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
             <div className="flex items-center flex-wrap gap-1.5 text-sm">
               <button
@@ -1376,22 +1296,7 @@ export function DriveWorkspace({ user, initialUsage, onLogout, onUserDeleted }: 
         onDeleted={onUserDeleted}
       />
 
-      {uploading && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="fixed bottom-5 left-5 z-50 w-64 rounded-xl bg-[var(--surface)] border border-[var(--line)] p-3.5 shadow-xl space-y-2"
-        >
-          <div className="flex items-center gap-2 text-xs font-medium text-[var(--ink)]">
-            <InlineSpinner className="w-3.5 h-3.5 text-[var(--accent)]" />
-            <span>Uploading to f0undr Drive...</span>
-          </div>
-          <div className="h-1.5 w-full rounded-full bg-[var(--surface-muted)] overflow-hidden">
-            <div className="h-full w-1/2 rounded-full bg-[var(--accent)] fd-progress-bar" />
-          </div>
-        </div>
-      )}
-
+      {panel}
       {toast && (
         <div role="status" className="fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-xl bg-[#111827] text-white text-sm shadow-lg">
           {toast}

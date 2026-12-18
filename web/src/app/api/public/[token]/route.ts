@@ -1,6 +1,13 @@
+import { logActivity } from "@/lib/drive";
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { getValidShareLink, isFileWithinFolder, isSharePasswordValid, ShareLinkRow } from "@/lib/share-access";
+
+async function opened(link: ShareLinkRow) {
+  const db = await getDb();
+  await db.execute("UPDATE share_links SET views = views + 1, last_access = ? WHERE id = ?", [new Date().toISOString(), link.id]);
+  if (link.notify) await logActivity(link.owner_id,"link_opened",link.resource_type,link.resource_id,"Public link", "Link " + link.id.slice(0,8) + " opened");
+}
 
 async function buildUnlockedPayload(link: ShareLinkRow, subfolderId: string | null) {
   const db = await getDb();
@@ -105,7 +112,8 @@ export async function GET(
   if ("error" in result) {
     return NextResponse.json({ error: result.error }, { status: result.status });
   }
-  return NextResponse.json(result.data);
+  await opened(check.link);
+  return NextResponse.json({...result.data, downloadsOnly: !!check.link.max_downloads});
 }
 
 export async function POST(
@@ -127,5 +135,6 @@ export async function POST(
   if ("error" in result) {
     return NextResponse.json({ error: result.error }, { status: result.status });
   }
-  return NextResponse.json(result.data);
+  await opened(check.link);
+  return NextResponse.json({...result.data, downloadsOnly: !!check.link.max_downloads});
 }

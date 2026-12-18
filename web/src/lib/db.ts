@@ -15,6 +15,13 @@ export interface DbClient {
   execute(sql: string, params?: unknown[]): Promise<void>;
 }
 
+const linkColumns = {
+  max_downloads: "INTEGER",
+  views: "BIGINT NOT NULL DEFAULT 0",
+  last_access: "TEXT",
+  notify: "INTEGER NOT NULL DEFAULT 0",
+};
+
 const SCHEMA_STATEMENTS = [
   `CREATE TABLE IF NOT EXISTS users (
     id TEXT PRIMARY KEY,
@@ -149,6 +156,10 @@ function getSqliteClient(): DbClient {
     if (!colNames.has("age_confirmed")) db.exec("ALTER TABLE users ADD COLUMN age_confirmed INTEGER NOT NULL DEFAULT 1");
     if (!colNames.has("accepted_terms_at")) db.exec("ALTER TABLE users ADD COLUMN accepted_terms_at TEXT");
     if (!colNames.has("marketing_opt_in")) db.exec("ALTER TABLE users ADD COLUMN marketing_opt_in INTEGER NOT NULL DEFAULT 0");
+    const links = db.prepare("PRAGMA table_info(share_links)").all();
+    for (const [name, type] of Object.entries(linkColumns)) {
+      if (!links.some(c => c.name === name)) db.exec("ALTER TABLE share_links ADD COLUMN " + name + " " + type);
+    }
     globalForDb.__f0undrDriveSqlite = db;
   }
 
@@ -182,6 +193,9 @@ async function getPgClient(): Promise<DbClient> {
     globalForDb.__f0undrDrivePgReady = (async () => {
       for (const stmt of SCHEMA_STATEMENTS) {
         await pool.query(stmt);
+      }
+      for (const [name, type] of Object.entries(linkColumns)) {
+        await pool.query('ALTER TABLE share_links ADD COLUMN IF NOT EXISTS ' + name + ' ' + type);
       }
     })();
   }

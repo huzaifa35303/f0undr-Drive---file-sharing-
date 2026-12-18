@@ -2,6 +2,7 @@ import { getDb } from "./db";
 import { verifyPassword } from "./auth";
 
 export interface ShareLinkRow {
+  max_downloads: number | null; notify: number;
   id: string;
   token: string;
   resource_type: "file" | "folder";

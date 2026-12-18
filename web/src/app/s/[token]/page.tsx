@@ -9,7 +9,7 @@ import { FilePreviewModal } from "@/components/FilePreviewModal";
 import { SkeletonRows } from "@/components/LoadingUI";
 
 interface PublicShareState {
-  locked: boolean;
+  locked: boolean; downloadsOnly?: boolean;
   resourceType?: "file" | "folder";
   permission?: string;
   ownerName?: string;
@@ -141,6 +141,7 @@ export default function PublicSharePage() {
               </div>
               <div className="flex items-center gap-2 shrink-0">
                 <button
+                  disabled={data.downloadsOnly}
                   type="button"
                   onClick={() => setPreviewFile(data.file ?? null)}
                   className="px-4 py-2 rounded-lg border border-[var(--line)] hover:bg-[var(--surface-muted)] text-sm font-medium flex items-center gap-2"
@@ -158,7 +159,7 @@ export default function PublicSharePage() {
               </div>
             </div>
 
-            {data.file.mime_type.startsWith("image/") && (
+            {!data.downloadsOnly && data.file.mime_type.startsWith("image/") && (
               <div className="mt-6 flex justify-center">
                 <img
                   src={`/api/files/${data.file.id}/content?shareToken=${encodeURIComponent(token)}${
@@ -208,7 +209,7 @@ export default function PublicSharePage() {
                 <div key={file.id} className="px-4 py-3 flex items-center justify-between gap-4">
                   <button
                     type="button"
-                    onClick={() => setPreviewFile(file)}
+                    disabled={data.downloadsOnly} onClick={() => setPreviewFile(file)}
                     className="flex items-center gap-3 min-w-0 text-left hover:text-[var(--accent)]"
                   >
                     <FileIcon className="w-4 h-4 text-[var(--ink-muted)] shrink-0" />
