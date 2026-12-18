@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import { DriveUser, StorageUsage } from "@/lib/format";
 import { AuthScreen } from "@/components/AuthScreen";
 import { DriveWorkspace } from "@/components/DriveWorkspace";
+import { BrandedSplashLoader } from "@/components/LoadingUI";
 
 export default function HomePage() {
   const [checking, setChecking] = useState(true);
@@ -39,11 +40,7 @@ export default function HomePage() {
   }
 
   if (checking) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-[var(--bg)] text-sm text-[var(--ink-muted)]">
-        Loading f0undr Drive...
-      </div>
-    );
+    return <BrandedSplashLoader subtitle="Preparing your workspace..." />;
   }
 
   if (!user) {

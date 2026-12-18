@@ -6,6 +6,7 @@ import Link from "next/link";
 import { ArrowLeft, Download, Eye, File as FileIcon, Folder, HardDrive, Lock } from "lucide-react";
 import { DriveFile, DriveFolder, formatBytes, formatRelativeDate } from "@/lib/format";
 import { FilePreviewModal } from "@/components/FilePreviewModal";
+import { SkeletonRows } from "@/components/LoadingUI";
 
 interface PublicShareState {
   locked: boolean;
@@ -96,7 +97,7 @@ export default function PublicSharePage() {
 
       <main className="flex-1 max-w-4xl w-full mx-auto p-6 sm:p-10">
         {loading ? (
-          <div className="py-20 text-center text-sm text-[var(--ink-muted)]">Loading shared content...</div>
+          <SkeletonRows rows={4} />
         ) : error && !data?.locked ? (
           <div className="bg-[var(--surface)] border border-[var(--line)] rounded-2xl p-8 text-center max-w-md mx-auto">
             <h1 className="text-lg font-semibold text-[var(--ink)]">Share unavailable</h1>

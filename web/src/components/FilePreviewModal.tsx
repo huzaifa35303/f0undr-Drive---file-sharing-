@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { Download, FileText, Share2, X } from "lucide-react";
 import { DriveFile, formatBytes, isTextMime } from "@/lib/format";
+import { TextPreviewSkeleton } from "./LoadingUI";
 
 interface FilePreviewModalProps {
   file: DriveFile | null;
@@ -159,7 +160,7 @@ export function FilePreviewModal({
             className="w-full max-w-4xl max-h-[82vh] overflow-auto bg-[var(--surface)] rounded-xl border border-[var(--line)] p-6 shadow-2xl"
           >
             {loadingText ? (
-              <div className="text-sm text-[var(--ink-muted)]">Loading preview...</div>
+              <TextPreviewSkeleton />
             ) : (
               <pre
                 className="text-xs sm:text-sm text-[var(--ink)] whitespace-pre-wrap break-words leading-relaxed"

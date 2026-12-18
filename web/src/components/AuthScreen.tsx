@@ -5,6 +5,7 @@ import Link from "next/link";
 import { ArrowRight, HardDrive, Lock, Mail, ShieldCheck, User } from "lucide-react";
 import { DriveUser, StorageUsage } from "@/lib/format";
 import { LegalFooter } from "./LegalFooter";
+import { InlineSpinner } from "./LoadingUI";
 
 interface AuthScreenProps {
   hasUsers: boolean;
@@ -265,8 +266,17 @@ export function AuthScreen({ hasUsers, onAuthenticated }: AuthScreenProps) {
                 disabled={loading}
                 className="w-full py-2.5 px-4 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-sm font-medium flex items-center justify-center gap-2 disabled:opacity-60 transition-colors"
               >
-                <span>{loading ? "Working..." : mode === "login" ? "Sign in" : "Create account"}</span>
-                <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                {loading ? (
+                  <>
+                    <InlineSpinner />
+                    <span>{mode === "login" ? "Signing in..." : "Creating account..."}</span>
+                  </>
+                ) : (
+                  <>
+                    <span>{mode === "login" ? "Sign in" : "Create account"}</span>
+                    <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                  </>
+                )}
               </button>
             </form>
           </div>

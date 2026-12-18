@@ -5,6 +5,7 @@ import Link from "next/link";
 import { ShieldAlert } from "lucide-react";
 import { DriveUser } from "@/lib/format";
 import { AdminDashboard } from "@/components/AdminDashboard";
+import { BrandedSplashLoader } from "@/components/LoadingUI";
 
 export default function AdminPage() {
   const [loading, setLoading] = useState(true);
@@ -18,11 +19,7 @@ export default function AdminPage() {
   }, []);
 
   if (loading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-[var(--bg)] text-sm text-[var(--ink-muted)]">
-        Checking admin permissions...
-      </div>
-    );
+    return <BrandedSplashLoader title="f0undr Drive Admin" subtitle="Verifying administrator access..." />;
   }
 
   if (!user || user.role !== "admin") {

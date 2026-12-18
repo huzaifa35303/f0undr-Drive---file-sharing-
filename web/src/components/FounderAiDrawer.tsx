@@ -2,6 +2,7 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import { Bot, RotateCcw, Send, X } from "lucide-react";
+import { TypingDots } from "./LoadingUI";
 
 interface ChatMessage {
   role: "user" | "assistant";
@@ -212,8 +213,8 @@ export function FounderAiDrawer({ open, onClose }: FounderAiDrawerProps) {
             </div>
           ))}
           {sending && (
-            <div className="w-fit rounded-2xl rounded-bl-sm px-4 py-2.5 text-xs bg-[var(--surface)] border border-[var(--line)] text-[var(--ink-muted)]">
-              Thinking...
+            <div className="w-fit rounded-2xl rounded-bl-sm px-4 py-3 bg-[var(--surface)] border border-[var(--line)] shadow-xs">
+              <TypingDots />
             </div>
           )}
           <div ref={endRef} />

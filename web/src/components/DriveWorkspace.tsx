@@ -51,6 +51,7 @@ import { ShareModal } from "./ShareModal";
 import { FounderAiDrawer } from "./FounderAiDrawer";
 import { AccountModal } from "./AccountModal";
 import { LegalFooter } from "./LegalFooter";
+import { DriveWorkspaceSkeleton, InlineSpinner, SkeletonRows } from "./LoadingUI";
 
 type Section = "my-drive" | "shared" | "recent" | "starred" | "activity" | "logs" | "trash";
 
@@ -521,7 +522,7 @@ export function DriveWorkspace({ user, initialUsage, onLogout, onUserDeleted }: 
               onClick={() => setNewMenuOpen((v) => !v)}
               className="w-full py-2.5 px-4 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-sm font-medium flex items-center justify-center gap-2 shadow-xs transition-colors"
             >
-              <Plus className="w-4 h-4" aria-hidden="true" />
+              {uploading ? <InlineSpinner /> : <Plus className="w-4 h-4" aria-hidden="true" />}
               <span>{uploading ? "Uploading..." : "New"}</span>
             </button>
 
@@ -784,7 +785,11 @@ export function DriveWorkspace({ user, initialUsage, onLogout, onUserDeleted }: 
           </div>
 
           {loading ? (
-            <div className="py-16 text-center text-sm text-[var(--ink-muted)]">Loading workspace...</div>
+            section === "activity" || section === "logs" ? (
+              <SkeletonRows rows={5} />
+            ) : (
+              <DriveWorkspaceSkeleton viewMode={viewMode} />
+            )
           ) : section === "activity" && !searchQuery.trim() ? (
             <div className="space-y-3">
               <p className="text-xs text-[var(--ink-muted)]">
@@ -1370,6 +1375,22 @@ export function DriveWorkspace({ user, initialUsage, onLogout, onUserDeleted }: 
         onClose={() => setAccountOpen(false)}
         onDeleted={onUserDeleted}
       />
+
+      {uploading && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-5 left-5 z-50 w-64 rounded-xl bg-[var(--surface)] border border-[var(--line)] p-3.5 shadow-xl space-y-2"
+        >
+          <div className="flex items-center gap-2 text-xs font-medium text-[var(--ink)]">
+            <InlineSpinner className="w-3.5 h-3.5 text-[var(--accent)]" />
+            <span>Uploading to f0undr Drive...</span>
+          </div>
+          <div className="h-1.5 w-full rounded-full bg-[var(--surface-muted)] overflow-hidden">
+            <div className="h-full w-1/2 rounded-full bg-[var(--accent)] fd-progress-bar" />
+          </div>
+        </div>
+      )}
 
       {toast && (
         <div role="status" className="fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-xl bg-[#111827] text-white text-sm shadow-lg">

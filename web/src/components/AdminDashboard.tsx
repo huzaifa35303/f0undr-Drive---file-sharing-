@@ -20,6 +20,7 @@ import {
   X,
 } from "lucide-react";
 import { DriveUser, formatBytes, formatRelativeDate } from "@/lib/format";
+import { SkeletonRows } from "./LoadingUI";
 
 interface AdminOverview {
   metrics: {
@@ -439,7 +440,7 @@ export function AdminDashboard({ currentUser }: { currentUser: DriveUser }) {
         </div>
 
         {loading && !overview ? (
-          <div className="py-16 text-center text-sm text-[var(--ink-muted)]">Loading admin telemetry...</div>
+          <SkeletonRows rows={5} />
         ) : tab === "users" ? (
           <div className="space-y-2">
             <p className="text-xs text-[var(--ink-muted)]">
@@ -700,7 +701,9 @@ export function AdminDashboard({ currentUser }: { currentUser: DriveUser }) {
             </div>
 
             {loadingInspector ? (
-              <div className="p-12 text-center text-sm text-[var(--ink-muted)]">Loading user records...</div>
+              <div className="p-6">
+                <SkeletonRows rows={4} />
+              </div>
             ) : inspectedUser ? (
               <>
                 <div className="px-6 pt-3 border-b border-[var(--line)] flex gap-2 bg-[var(--bg)]">

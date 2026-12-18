@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { Check, Copy, Globe, Lock, Trash2, UserPlus, X } from "lucide-react";
+import { SkeletonRows } from "./LoadingUI";
 
 interface ShareTarget {
   type: "file" | "folder";
@@ -286,7 +287,9 @@ export function ShareModal({ target, onClose }: ShareModalProps) {
             </form>
 
             {loading ? (
-              <p className="mt-3 text-xs text-[var(--ink-muted)]">Loading links...</p>
+              <div className="mt-3">
+                <SkeletonRows rows={2} />
+              </div>
             ) : links.length === 0 ? (
               <p className="mt-3 text-xs text-[var(--ink-muted)]">No public links created yet.</p>
             ) : (

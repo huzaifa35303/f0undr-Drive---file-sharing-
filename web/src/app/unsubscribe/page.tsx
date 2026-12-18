@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, CheckCircle2, MailX } from "lucide-react";
 import { LegalFooter } from "@/components/LegalFooter";
+import { SkeletonRows } from "@/components/LoadingUI";
 
 export default function UnsubscribePage() {
   const [loading, setLoading] = useState(true);
@@ -56,7 +57,9 @@ export default function UnsubscribePage() {
           </p>
 
           {loading ? (
-            <p className="mt-6 text-sm text-[var(--ink-muted)]">Checking account preferences...</p>
+            <div className="mt-6">
+              <SkeletonRows rows={2} />
+            </div>
           ) : !signedIn ? (
             <div className="mt-6 space-y-3">
               <p className="text-sm text-[var(--ink-muted)]">
