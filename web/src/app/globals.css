@@ -84,6 +84,17 @@
   animation: fd-shimmer 1.35s ease-in-out infinite;
 }
 
+@keyframes fd-logo-lift {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-4px); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .fd-splash-logo {
+    animation: fd-logo-lift 1.4s ease-in-out infinite;
+  }
+}
+
 .fd-progress-bar {
   animation: fd-bar 1.4s ease-in-out infinite;
   transform-origin: left center;

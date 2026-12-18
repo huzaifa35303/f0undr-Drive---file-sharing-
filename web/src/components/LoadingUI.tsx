@@ -1,5 +1,5 @@
 import React from "react";
-import { HardDrive, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
 
 export function BrandedSplashLoader({
   title = "f0undr Drive",
@@ -15,9 +15,7 @@ export function BrandedSplashLoader({
       className="min-h-screen bg-[var(--bg)] flex items-center justify-center p-6"
     >
       <div className="w-full max-w-xs bg-[var(--surface)] border border-[var(--line)] rounded-2xl p-7 shadow-sm text-center">
-        <div className="w-12 h-12 rounded-2xl bg-[var(--accent)] text-white flex items-center justify-center mx-auto shadow-xs">
-          <HardDrive className="w-6 h-6" aria-hidden="true" />
-        </div>
+        <img src="/icon.svg" width={48} height={48} alt="" className="fd-splash-logo mx-auto" />
         <h1 className="mt-4 text-base font-semibold tracking-tight text-[var(--ink)]">{title}</h1>
         <p className="mt-1 text-xs text-[var(--ink-muted)]">{subtitle}</p>
         <div className="mt-5 h-1.5 w-full rounded-full bg-[var(--surface-muted)] overflow-hidden">
