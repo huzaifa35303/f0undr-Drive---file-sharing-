@@ -179,7 +179,7 @@ export async function saveUploadedBlob(
   };
 }
 
-export async function deleteBlob(storageKey: string): Promise<void> {
+export async function deleteBlob(storageKey: string, strict = false): Promise<void> {
   try {
     if (isS3StorageEnabled()) {
       const client = getS3Client();
@@ -193,7 +193,7 @@ export async function deleteBlob(storageKey: string): Promise<void> {
     }
     if (isSupabaseStorageEnabled()) {
       const { base, key, bucket } = getSupabaseStorageConfig();
-      await fetch(`${base}/object/${bucket}`, {
+      const deletion = await fetch(`${base}/object/${bucket}`, {
         method: "DELETE",
         headers: {
           apikey: key,
@@ -202,13 +202,15 @@ export async function deleteBlob(storageKey: string): Promise<void> {
         },
         body: JSON.stringify({ prefixes: [storageKey] }),
       });
+      if (!deletion.ok) throw Error("Storage could not remove this file");
       return;
     }
     const absPath = resolveBlobPath(storageKey);
     if (fs.existsSync(absPath)) {
       fs.unlinkSync(absPath);
     }
-  } catch {
+  } catch (error) {
+    if (strict) throw error;
     return;
   }
 }

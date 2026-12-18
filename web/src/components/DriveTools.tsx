@@ -15,7 +15,7 @@ function suggest(file:DriveFile):Plan {
   return {file,name,category,checked:true};
 }
 const input="min-w-0 rounded-lg border border-[var(--line)] bg-[var(--surface)] px-3 py-2";
-export function DriveTools({files,folderId,preview,refresh}:{files:DriveFile[];folderId:string|null;preview:(file:DriveFile)=>void;refresh:()=>void}){
+export function DriveTools({files,folderId,preview,refresh,organizeRequest,clearRequest}:{organizeRequest:number;clearRequest:()=>void;files:DriveFile[];folderId:string|null;preview:(file:DriveFile)=>void;refresh:()=>void}){
   const [tab,setTab]=useState("");
   const [query,setQuery]=useState("");
   const [notice,setNotice]=useState("");
@@ -24,6 +24,7 @@ export function DriveTools({files,folderId,preview,refresh}:{files:DriveFile[];f
   const [working,setWorking]=useState(false);
   const controller=useRef<AbortController|null>(null);
   useEffect(()=>()=>controller.current?.abort(),[]);
+  useEffect(()=>{if(organizeRequest){setTab("Organize with AI"); clearRequest();}},[organizeRequest,clearRequest]);
   async function scan(){
     const term=query.trim().toLowerCase();
     if(!term)return;

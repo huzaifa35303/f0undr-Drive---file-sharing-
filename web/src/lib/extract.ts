@@ -1,9 +1,9 @@
 import type {DriveFile} from "./format";
 
-export async function extract(file:DriveFile,signal:AbortSignal){
+export async function extract(file:Pick<DriveFile,'id'|'name'|'size_bytes'>,signal:AbortSignal,local?:File){
   const ext=file.name.split(".").pop()?.toLowerCase()||"";
   if(file.size_bytes>20*1024*1024 || !/^(pdf|docx|pptx|xlsx|png|jpg|jpeg|webp|bmp|txt|md|csv|json|log|tsv|xml)$/.test(ext))throw Error("Unsupported file");
-  const res=await fetch("/api/files/"+file.id+"/content",{signal,cache:"no-store"});
+  const res=local ? new Response(local) : await fetch("/api/files/"+file.id+"/content",{signal,cache:"no-store"});
   if(!res.ok)throw Error("Cannot read file");
   if(ext==="pdf"){
     const pdf=await import("pdfjs-dist");

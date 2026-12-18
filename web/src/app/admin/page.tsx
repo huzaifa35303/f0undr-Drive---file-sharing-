@@ -5,22 +5,29 @@ import Link from "next/link";
 import { ShieldAlert } from "lucide-react";
 import { DriveUser } from "@/lib/format";
 import { AdminDashboard } from "@/components/AdminDashboard";
-import { BrandedSplashLoader } from "@/components/LoadingUI";
+import { BrandedSplashLoader, useSplashPhase } from "@/components/LoadingUI";
 
 export default function AdminPage() {
   const [loading, setLoading] = useState(true);
+  const [sessionError, setSessionError] = useState(false);
   const [user, setUser] = useState<DriveUser | null>(null);
 
   useEffect(() => {
-    fetch("/api/auth")
-      .then((r) => r.json())
+    const controller = new AbortController();
+    fetch("/api/auth", {signal: AbortSignal.any([controller.signal, AbortSignal.timeout(12000)]), cache: "no-store"})
+      .then((r) => { if (!r.ok) throw Error("Unable to check session"); return r.json(); })
       .then((d) => setUser(d.user ?? null))
-      .finally(() => setLoading(false));
+      .catch(() => { if (!controller.signal.aborted) setSessionError(true); })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
   }, []);
 
-  if (loading) {
-    return <BrandedSplashLoader title="f0undr Drive Admin" subtitle="Verifying administrator access..." />;
+  const splash = useSplashPhase(loading);
+  if (splash !== "done") {
+    return <BrandedSplashLoader closing={splash === "closing"} title="f0undr Drive Admin" subtitle="Verifying administrator access..." />;
   }
+
+  if (sessionError) return <div role="alert" className="min-h-screen grid place-content-center text-center gap-4"><p>Could not check your session.</p><button className="text-[var(--accent)]" onClick={()=>window.location.reload()}>Try again</button></div>;
 
   if (!user || user.role !== "admin") {
     return (

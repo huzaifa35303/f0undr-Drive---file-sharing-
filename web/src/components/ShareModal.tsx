@@ -5,6 +5,7 @@ import { Check, Copy, Globe, Lock, Trash2, UserPlus, X } from "lucide-react";
 import { SkeletonRows } from "./LoadingUI";
 
 interface ShareTarget {
+  expiry?: string;
   type: "file" | "folder";
   id: string;
   name: string;
@@ -49,6 +50,8 @@ export function ShareModal({ target, onClose }: ShareModalProps) {
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(()=>{setExpiryHours((target as (ShareTarget & {expiry?:string}) | null)?.expiry ?? "never");},[target]);
 
   async function loadShares(t: ShareTarget) {
     setLoading(true);

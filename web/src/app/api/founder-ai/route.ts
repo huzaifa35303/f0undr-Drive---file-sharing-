@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { getRequestUser } from "@/lib/auth";
-import { getUserStorageUsage, logSystemEvent } from "@/lib/drive";
+import { getUserStorageUsage } from "@/lib/drive";
 import { formatBytes } from "@/lib/format";
 import { readTextBlob } from "@/lib/storage";
 
@@ -19,8 +19,8 @@ function parseSseOrText(raw: string): string {
       };
       if (parsed.event === "token" && parsed.text) {
         assembled += parsed.text;
-      } else if (parsed.event === "done" && parsed.answer && !assembled) {
-        assembled = parsed.answer;
+      } else if (parsed.event === "done" && (parsed.answer || parsed.text) && !assembled) {
+        assembled = parsed.answer || parsed.text || "";
       }
     } catch {
       continue;
@@ -33,14 +33,37 @@ export async function POST(req: NextRequest) {
   const user = await getRequestUser(req);
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const body = (await req.json()) as {
+  const body = (await req.json().catch(()=>null)) as {
     message?: string;
+    stream?: boolean;
+    general?: boolean;
+    language?: string;
     history?: Array<{ role: "user" | "assistant"; content: string }>;
   };
 
-  const question = (body.message ?? "").trim();
+  const question = typeof body?.message==="string" ? body.message.trim() : "";
   if (!question) {
     return NextResponse.json({ error: "Message is required." }, { status: 400 });
+  }
+
+  if (body.general) {
+    const base=process.env.FOUNDR_AI_URL;
+    if (!base) return NextResponse.json({error:"AI server is not configured."},{status:503});
+    const history=Array.isArray(body.history)?body.history.filter(m=>m && (m.role==="user"||m.role==="assistant") && typeof m.content==="string").slice(-16).map(m=>({role:m.role,content:m.content.slice(0,2000)})):[];
+    const language=body.language==="Urdu"||body.language==="Roman Urdu"?body.language:"English";
+    try {
+      const response=await fetch(base.replace(/\/$/,"")+"/api/chat",{
+        method:"POST",headers:{"Content-Type":"application/json"},
+        signal:AbortSignal.any([req.signal,AbortSignal.timeout(60000)]),
+        body:JSON.stringify({messages:[{role:"system",content:"Reply conversationally in "+language+"."},...history,{role:"user",content:question.slice(0,4000)}],stream:true,webSearch:false})
+      });
+      if(response.ok&&response.body){
+        if(response.headers.get("content-type")?.includes("text/event-stream"))return new NextResponse(response.body,{headers:{"Content-Type":"text/event-stream","Cache-Control":"no-store, no-transform"}});
+        const reply=parseSseOrText(await response.text());
+        if(reply)return NextResponse.json({reply});
+      }
+    } catch { /* Return a recoverable error without exposing upstream details. */ }
+    return NextResponse.json({error:"AI server unavailable"},{status:503});
   }
 
   const db = await getDb();
@@ -87,7 +110,6 @@ export async function POST(req: NextRequest) {
     [user.id]
   );
 
-  await logSystemEvent(user.id, "founder_ai_query", `Asked f0undr AI: "${question.slice(0, 80)}"`);
 
   let reply = "";
 
@@ -95,6 +117,7 @@ export async function POST(req: NextRequest) {
   if (externalAiUrl) {
     try {
       const upstream = await fetch(`${externalAiUrl.replace(/\/$/, "")}/api/chat`, {
+        signal: AbortSignal.any([req.signal, AbortSignal.timeout(60000)]),
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -108,6 +131,9 @@ export async function POST(req: NextRequest) {
         }),
       });
       if (upstream.ok) {
+        if (body.stream && upstream.body && upstream.headers.get("content-type")?.includes("text/event-stream")) {
+          return new NextResponse(upstream.body,{headers:{"Content-Type":"text/event-stream","Cache-Control":"no-store, no-transform","X-Accel-Buffering":"no"}});
+        }
         const parsed = parseSseOrText(await upstream.text());
         if (parsed) {
           return NextResponse.json({ reply: parsed, source: "f0undr-ai-server" });
@@ -118,6 +144,7 @@ export async function POST(req: NextRequest) {
     }
   }
 
+  if (body.stream) return NextResponse.json({ error: "AI service unavailable" }, {status:503});
   const firstName = user.name.split(/\s+/)[0] || "there";
   const qLower = question.toLowerCase();
 

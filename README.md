@@ -50,3 +50,18 @@ Use your HTTPS Drive origin for a hosted server. Sign in at the prompt. Omit `-O
 - New files copy both ways. A one-sided edit saves the previous copy under a name beginning with `Drive history - `. Local edits create a new Drive file ID. Existing public links and direct shares stay attached to the previous copy. History consumes storage.
 - Competing edits and duplicate names are skipped. Verify both copies and reconcile manually. Deletes do not propagate. Renames can appear as new files. A missing directory can be recreated. Hidden names beginning with a dot, symbolic links, reserved Windows names, history files and files above 128 MiB are skipped.
 - Keep the hidden `.drive-state.json` file with its folder. If the process was forcibly stopped, confirm there is no running sync for that folder before removing a stale `.drive-lock`. Sync needs a local filesystem with hard-link support for downloads.
+
+## f0undr AI workspace
+
+Open f0undr AI from Drive. The expand icon switches between the sidebar and a full-screen view.
+
+- **Chat** supports file attachments, selected Drive files, dictation and spoken replies. Try "Summarize this folder", "Compare these files", "Find invoices", "Create a folder called Projects", "Share portfolio.pdf for 24 hours" or "What changed yesterday?". Approve changes in the review controls. Sharing opens the normal Share dialog. Organization opens the current folder's preview workflow.
+- **Files** builds relationships from owned file names, ancestor folders, shared terms and topic dictionaries. Select files to compare or scan supported documents locally. Scanning all downloads those files to the browser. Extraction keeps up to 80,000 characters per file in memory. Results show up to ten files per answer. Local search uses topic expansion and word overlap, with no embedding service required.
+- **Insights** recalculates when opened. It reports possible sensitive filenames or scanned text, public links inherited from folders, upcoming expirations, and extra copies with matching SHA-256 hashes. Cloud uploads without a real hash are excluded. Findings are advisory. Deletions and link revocations require confirmation.
+- **Memory** saves editable preferences per account. **History** stores conversations including generated excerpts, with pin and delete controls. Temporary mode starts a new conversation without using saved preferences or saving the exchange in Drive. It does not change third-party retention policies.
+- **Use AI server** appears when FOUNDR_AI_URL is configured. Turning it on sends the current request, recent chat, matching excerpts and applicable preferences to that service. Model replies stream over SSE. Keep this off for local analysis. Browser speech recognition can use an external browser service. Available voices and Urdu recognition depend on the device.
+- The assistant_records table initializes alongside the existing Drive schema. Run node scripts/check-drive.cjs from web for disposable SQLite checks.
+
+### Conversational AI
+
+Choose General chat in the assistant for conversation without Drive files or saved preferences. Use Drive mode for file questions and ordered follow-ups such as “summarize the second one”. Basic conversation works locally. For open-ended conversation, run `pnpm dev:ai` from `web` with the sibling `f0undr Ai` project installed, or configure `FOUNDR_AI_URL` for a hosted server. Select **Use AI server** to send conversation history to the configured service. Changing modes starts a fresh chat.

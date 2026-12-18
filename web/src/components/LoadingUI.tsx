@@ -1,10 +1,36 @@
 import React from "react";
-import { Loader2 } from "lucide-react";
+
+
+// Authentication runs alongside the intro. Only start the exit once both are ready.
+export function useSplashPhase(pending: boolean) {
+  const [introDone, setIntroDone] = React.useState(false);
+  const [done, setDone] = React.useState(false);
+  React.useEffect(() => {
+    const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const skip = () => { if (motion.matches) setDone(true); };
+    skip();
+    motion.addEventListener("change", skip);
+    const timer = window.setTimeout(() => setIntroDone(true), 560);
+    return () => {
+      motion.removeEventListener("change", skip);
+      window.clearTimeout(timer);
+    };
+  }, []);
+  const closing = introDone && !pending;
+  React.useEffect(() => {
+    if (!closing || done) return;
+    const timer = window.setTimeout(() => setDone(true), 140);
+    return () => window.clearTimeout(timer);
+  }, [closing, done]);
+  return pending ? "waiting" : done ? "done" : closing ? "closing" : "waiting";
+}
 
 export function BrandedSplashLoader({
+  closing = false,
   title = "f0undr Drive",
   subtitle = "Preparing your workspace...",
 }: {
+  closing?: boolean;
   title?: string;
   subtitle?: string;
 }) {
@@ -14,13 +40,29 @@ export function BrandedSplashLoader({
       aria-live="polite"
       className="min-h-screen bg-[var(--bg)] flex items-center justify-center p-6"
     >
-      <div className="w-full max-w-xs bg-[var(--surface)] border border-[var(--line)] rounded-2xl p-7 shadow-sm text-center">
-        <img src="/icon.svg" width={48} height={48} alt="" className="fd-splash-logo mx-auto" />
-        <h1 className="mt-4 text-base font-semibold tracking-tight text-[var(--ink)]">{title}</h1>
-        <p className="mt-1 text-xs text-[var(--ink-muted)]">{subtitle}</p>
-        <div className="mt-5 h-1.5 w-full rounded-full bg-[var(--surface-muted)] overflow-hidden">
-          <div className="h-full w-1/2 rounded-full bg-[var(--accent)] fd-progress-bar" />
+      <div className="fd-intro" data-closing={closing}>
+        <div className="fd-brand-tile">
+          <svg aria-hidden="true" className="fd-brand-mark" width="76" height="76" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="fd-bg" x1="8" y1="6" x2="56" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stopColor="#0F52BA"/>
+      <stop offset="100%" stopColor="#0A2E6E"/>
+    </linearGradient>
+    <linearGradient id="fd-fold" x1="30" y1="16" x2="50" y2="44" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stopColor="#FFFFFF"/>
+      <stop offset="100%" stopColor="#DCE8FC"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="16" fill="url(#fd-bg)"/>
+  <path className="fd-brand-folder" d="M15 21.5C15 19.0147 17.0147 17 19.5 17H27.8C29.07 17 30.28 17.53 31.14 18.47L33.5 21H44.5C46.9853 21 49 23.0147 49 25.5V42.5C49 44.9853 46.9853 47 44.5 47H19.5C17.0147 47 15 44.9853 15 42.5V21.5Z" fill="url(#fd-fold)"/>
+  <g className="fd-brand-arrow"><path d="M26 35.5L32 29.5L38 35.5" stroke="#0F52BA" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round"/>
+  <path d="M32 30.5V41" stroke="#0F52BA" strokeWidth="3.2" strokeLinecap="round"/>
+</g></svg>
+
         </div>
+        <h1 className="mt-5 text-2xl font-semibold tracking-tight text-[var(--ink)]">{title}</h1>
+        <p className="mt-2 text-sm text-[var(--ink-muted)]">{subtitle}</p>
+        <div className="fd-intro-track" aria-hidden="true"><div /></div>
       </div>
     </div>
   );
@@ -129,5 +171,31 @@ export function TypingDots() {
 }
 
 export function InlineSpinner({ className = "w-4 h-4" }: { className?: string }) {
-  return <Loader2 className={`${className} animate-spin`} aria-hidden="true" />;
+  return (
+    <svg viewBox="0 0 48 48" className={className + " fd-orbit"} fill="none" stroke="currentColor" strokeWidth="4" aria-hidden="true">
+      <circle cx="24" cy="24" r="20" opacity=".18" />
+      <circle cx="24" cy="24" r="20" strokeLinecap="round" strokeDasharray="64 126" />
+    </svg>
+  );
+}
+
+export function AuthMark({ state }: { state: "checking" | "success" | "failed" }) {
+  if (state === "checking") {
+    return (
+      <span className="relative grid place-items-center" aria-hidden="true">
+        <InlineSpinner className="w-16 h-16 text-[var(--accent)]" />
+        <img src="/icon.svg" alt="" width="32" height="32" className="absolute" />
+      </span>
+    );
+  }
+  const ok = state === "success";
+  return (
+    <svg aria-hidden="true" viewBox="0 0 64 64" fill="none" stroke="currentColor" strokeWidth="4"
+      strokeLinecap="round" strokeLinejoin="round"
+      className={ok ? "fd-seal w-16 h-16 text-[var(--success)]" : "fd-seal fd-reject w-10 h-10 shrink-0"}>
+      <circle cx="32" cy="32" r="30" fill="currentColor" fillOpacity=".09" stroke="none"/>
+      <circle className="fd-trace" pathLength="1" cx="32" cy="32" r="25" transform="rotate(-90 32 32)" />
+      <path className="fd-trace fd-symbol" pathLength="1" d={ok ? "M20 32l8 8 16-17" : "M24 24l16 16M40 24L24 40"} />
+    </svg>
+  );
 }

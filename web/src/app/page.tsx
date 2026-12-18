@@ -4,11 +4,12 @@ import React, { useEffect, useState } from "react";
 import { DriveUser, StorageUsage } from "@/lib/format";
 import { AuthScreen } from "@/components/AuthScreen";
 import { DriveWorkspace } from "@/components/DriveWorkspace";
-import { BrandedSplashLoader } from "@/components/LoadingUI";
+import { BrandedSplashLoader, useSplashPhase } from "@/components/LoadingUI";
 
 export default function HomePage() {
   const [checking, setChecking] = useState(true);
   const [hasUsers, setHasUsers] = useState(true);
+  const [sessionError, setSessionError] = useState(false);
   const [user, setUser] = useState<DriveUser | null>(null);
   const [usage, setUsage] = useState<StorageUsage>({
     usedBytes: 0,
@@ -17,8 +18,9 @@ export default function HomePage() {
   });
 
   useEffect(() => {
-    fetch("/api/auth")
-      .then((r) => r.json())
+    const controller = new AbortController();
+    fetch("/api/auth", {signal: AbortSignal.any([controller.signal, AbortSignal.timeout(12000)]), cache: "no-store"})
+      .then((r) => { if (!r.ok) throw Error("Unable to check session"); return r.json(); })
       .then((data) => {
         setHasUsers(Boolean(data.hasUsers));
         if (data.user) {
@@ -26,7 +28,9 @@ export default function HomePage() {
           if (data.usage) setUsage(data.usage);
         }
       })
-      .finally(() => setChecking(false));
+      .catch(() => { if (!controller.signal.aborted) setSessionError(true); })
+      .finally(() => { if (!controller.signal.aborted) setChecking(false); });
+    return () => controller.abort();
   }, []);
 
   async function handleLogout() {
@@ -39,9 +43,12 @@ export default function HomePage() {
     setHasUsers(true);
   }
 
-  if (checking) {
-    return <BrandedSplashLoader subtitle="Preparing your workspace..." />;
+  const splash = useSplashPhase(checking);
+  if (splash !== "done") {
+    return <BrandedSplashLoader closing={splash === "closing"} subtitle="Preparing your workspace..." />;
   }
+
+  if (sessionError) return <div role="alert" className="min-h-screen grid place-content-center text-center gap-4"><p>Could not check your session.</p><button className="text-[var(--accent)]" onClick={()=>window.location.reload()}>Try again</button></div>;
 
   if (!user) {
     return (

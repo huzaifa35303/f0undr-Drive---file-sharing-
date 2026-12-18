@@ -2,10 +2,10 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import { ArrowRight, HardDrive, Lock, Mail, ShieldCheck, User } from "lucide-react";
+import { ArrowRight, Lock, Mail, ShieldCheck, User } from "lucide-react";
 import { DriveUser, StorageUsage } from "@/lib/format";
 import { LegalFooter } from "./LegalFooter";
-import { InlineSpinner } from "./LoadingUI";
+import { AuthMark } from "./LoadingUI";
 
 interface AuthScreenProps {
   hasUsers: boolean;
@@ -20,11 +20,13 @@ export function AuthScreen({ hasUsers, onAuthenticated }: AuthScreenProps) {
   const [ageConfirmed, setAgeConfirmed] = useState(false);
   const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [marketingOptIn, setMarketingOptIn] = useState(false);
+  const [verified, setVerified] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (loading) return;
     setLoading(true);
     setError(null);
     try {
@@ -46,8 +48,14 @@ export function AuthScreen({ hasUsers, onAuthenticated }: AuthScreenProps) {
         setError(data.error ?? "Authentication failed.");
         return;
       }
+      if (!data.user || !data.usage) throw new Error("Incomplete session");
+      setVerified(true);
+      if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        await new Promise(resolve => window.setTimeout(resolve, 850));
+      }
       onAuthenticated(data.user, data.usage);
     } catch {
+      setVerified(false);
       setError("Network error while authenticating.");
     } finally {
       setLoading(false);
@@ -56,12 +64,21 @@ export function AuthScreen({ hasUsers, onAuthenticated }: AuthScreenProps) {
 
   return (
     <div className="min-h-screen bg-[var(--bg)] flex flex-col">
-      <div className="flex-1 flex flex-col lg:flex-row">
+      {loading && (
+        <div role="status" aria-live="polite" className="fixed inset-0 z-50 grid place-items-center bg-[var(--bg)] p-6 text-center">
+          <div className="grid justify-items-center gap-5">
+            <AuthMark key={verified ? "success" : "checking"} state={verified ? "success" : "checking"} />
+            <p className="text-lg font-semibold tracking-tight">
+              {verified ? (mode === "login" ? "Signed in" : "Account created")
+                : (mode === "login" ? "Verifying your sign-in…" : "Creating your account…")}
+            </p>
+          </div>
+        </div>
+      )}
+      <div inert={loading} className="flex-1 flex flex-col lg:flex-row">
         <div className="lg:w-1/2 bg-[var(--surface)] border-b lg:border-b-0 lg:border-r border-[var(--line)] p-8 lg:p-16 flex flex-col justify-between">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-[var(--accent)] text-white flex items-center justify-center">
-              <HardDrive className="w-5 h-5" aria-hidden="true" />
-            </div>
+            <img src="/icon.svg" width="40" height="40" alt="" />
             <div>
               <span className="text-xl font-semibold tracking-tight text-[var(--ink)] block">f0undr Drive</span>
               <span className="text-xs text-[var(--ink-muted)]">by f0undr Team (f0undr)</span>
@@ -256,7 +273,8 @@ export function AuthScreen({ hasUsers, onAuthenticated }: AuthScreenProps) {
               )}
 
               {error && (
-                <div role="alert" className="p-3 rounded-lg bg-[var(--danger-soft)] text-[var(--danger)] text-sm">
+                <div role="alert" className="flex items-center gap-3 p-3 rounded-lg bg-[var(--danger-soft)] text-[var(--danger)] text-sm">
+                  <AuthMark state="failed" />
                   {error}
                 </div>
               )}
@@ -268,7 +286,7 @@ export function AuthScreen({ hasUsers, onAuthenticated }: AuthScreenProps) {
               >
                 {loading ? (
                   <>
-                    <InlineSpinner />
+
                     <span>{mode === "login" ? "Signing in..." : "Creating account..."}</span>
                   </>
                 ) : (

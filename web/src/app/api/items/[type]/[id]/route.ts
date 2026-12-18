@@ -167,9 +167,14 @@ export async function DELETE(
     if (folder.owner_id !== user.id) {
       return NextResponse.json({ error: "Only the owner can permanently delete this folder." }, { status: 403 });
     }
-    await permanentlyDeleteFolderTree(id);
+    let removed;
+    try {
+      removed = await permanentlyDeleteFolderTree(id,user.id);
+    } catch {
+      return NextResponse.json({error:"Could not finish deleting this folder. Refresh Trash and retry."},{status:500});
+    }
     await logActivity(user.id, "delete_permanent", "folder", id, folder.name);
-    return NextResponse.json({ ok: true });
+    return NextResponse.json({ ok: true, removed });
   } else {
     const file = await db.queryOne<{ id: string; name: string; owner_id: string; storage_key: string }>(
       "SELECT id, name, owner_id, storage_key FROM files WHERE id = ?",
@@ -179,11 +184,14 @@ export async function DELETE(
     if (file.owner_id !== user.id) {
       return NextResponse.json({ error: "Only the owner can permanently delete this file." }, { status: 403 });
     }
-    await deleteBlob(file.storage_key);
+    try { await deleteBlob(file.storage_key,true); } catch {
+      return NextResponse.json({error:"Storage could not delete this file. Please retry."},{status:502});
+    }
     await db.execute("DELETE FROM share_links WHERE resource_type = 'file' AND resource_id = ?", [id]);
     await db.execute("DELETE FROM item_shares WHERE resource_type = 'file' AND resource_id = ?", [id]);
-    await db.execute("DELETE FROM files WHERE id = ?", [id]);
+    const deleted=await db.queryOne("DELETE FROM files WHERE id = ? AND owner_id = ? RETURNING id", [id,user.id]);
+    if (!deleted) return NextResponse.json({error:"File deletion not confirmed."},{status:409});
     await logActivity(user.id, "delete_permanent", "file", id, file.name);
-    return NextResponse.json({ ok: true });
+    return NextResponse.json({ ok: true, removed:{files:[id],folders:[]} });
   }
 }

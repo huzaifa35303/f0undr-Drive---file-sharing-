@@ -6,7 +6,8 @@
     "dev": "node scripts/search-assets.cjs && next dev --port 3030",
     "build": "node scripts/search-assets.cjs && next build",
     "start": "next start --port 3030",
-    "lint": "next lint"
+    "lint": "next lint",
+    "dev:ai": "node scripts/search-assets.cjs && node scripts/dev-ai.cjs"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1183.0",

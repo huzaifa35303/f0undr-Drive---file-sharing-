@@ -18,7 +18,7 @@ global.fetch=async (url,opts={})=>{
  const params={};
  route=route.replace(/^public\/(.+)$/,(_,token)=>{params.token=token;return "public/[token]"})
  .replace(/^files\/(.+)\/content$/,(_,id)=>{params.id=id;return "files/[id]/content"})
- .replace(/^items\/file\/(.+)$/,(_,id)=>{params.id=id;params.type="file";return "items/[type]/[id]"});
+ .replace(/^items\/(file|folder)\/(.+)$/,(_,type,id)=>{params.id=id;params.type=type;return "items/[type]/[id]"});
  return require(path.join(src,"app/api",route,"route.ts"))[req.method](req,{params:Promise.resolve(params)});
 };
 async function main(){
@@ -27,6 +27,49 @@ async function main(){
  await db.execute("INSERT INTO users(id,email,name,password_hash,created_at) VALUES (?,?,?,?,?)",["owner","test@example.test","Test","unused",new Date().toISOString()]);
  const {token}=await require(src+"/lib/auth").createSession("owner");
  const call=(p,body,headers={})=>fetch(origin+"/api/"+p,{method:body===undefined?"GET":"POST",headers:{Authorization:"Bearer "+token,...headers},body:Buffer.isBuffer(body)?body:JSON.stringify(body)});
+ const memory={kind:"memory",id:crypto.randomUUID(),payload:"Group receipts by month"};
+ assert.equal((await call("assistant",memory)).status,200);
+ assert.equal((await (await call("assistant")).json()).records[0].payload,memory.payload);
+ await db.execute("INSERT INTO users(id,email,name,password_hash,created_at) VALUES (?,?,?,?,?)",["other","other@example.test","Other","unused",new Date().toISOString()]);
+ const other=await require(src+"/lib/auth").createSession("other");
+ const outside={Authorization:"Bearer "+other.token};
+ assert.equal((await (await call("assistant",undefined,outside)).json()).records.length,0);
+ await call("assistant",{...memory,remove:true},outside);
+ assert.equal((await (await call("assistant")).json()).records.length,1);
+ await call("assistant",{...memory,remove:true});
+ assert.equal((await (await call("assistant")).json()).records.length,0);
+ const addFolder=async(name,parentId=null)=>(await (await call("items",{name,parentId})).json()).folder;
+ const trash=async()=> (await (await call("items?section=trash")).json()).folders;
+ const change=(id,method,auth=token)=>fetch(origin+"/api/items/folder/"+id,{method,headers:{Authorization:"Bearer "+auth},body:method==="PATCH"?JSON.stringify({trashed:true}):undefined});
+ const rootFolder=await addFolder("browser");
+ const childFolder=await addFolder("child",rootFolder.id);
+ const sibling=await addFolder("founder browser");
+ const upload=new FormData();
+ upload.append("files",new Blob(["sample"]),"nested.txt");
+ upload.append("folderId",childFolder.id);
+ const nested=(await (await fetch(origin+"/api/files/upload",{method:"POST",headers:{Authorization:"Bearer "+token},body:upload})).json()).files[0];
+ await call("shares",{mode:"link",resourceType:"folder",resourceId:childFolder.id});
+ for(const f of [rootFolder,sibling])assert.equal((await change(f.id,"PATCH")).status,200);
+ assert.equal((await trash()).length,2);
+ assert.equal((await change(rootFolder.id,"DELETE",other.token)).status,403);
+ const storage=require(src+"/lib/storage");
+ const oldDelete=storage.deleteBlob;
+ storage.deleteBlob=async()=>{throw Error("Simulated storage outage")};
+ assert.equal((await change(rootFolder.id,"DELETE")).status,500);
+ assert.equal((await trash()).length,2);
+ storage.deleteBlob=oldDelete;
+ const deleted=await change(rootFolder.id,"DELETE");
+ assert.equal(deleted.status,200);
+ const resultTree=await deleted.json();
+ assert.deepEqual(resultTree.removed.folders,[rootFolder.id,childFolder.id]);
+ assert.deepEqual(resultTree.removed.files,[nested.id]);
+ assert.equal(storage.readBlobStats(nested.storage_key),null);
+ assert.equal(await db.queryOne("SELECT id FROM share_links WHERE resource_id=?",[childFolder.id]),undefined);
+ assert.deepEqual((await trash()).map(f=>f.id),[sibling.id]);
+ assert.equal((await change(rootFolder.id,"DELETE")).status,404);
+ assert.equal((await change(sibling.id,"DELETE")).status,200);
+ assert.equal((await trash()).length,0);
+ console.log("PASS: empty and nested folder deletion, owner checks, storage failure, retry, sibling isolation, refreshed Trash");
  const chunks="files/chunks?id="+crypto.randomUUID()+"&action=";
  const append=(n)=>call(chunks+"append&offset="+n,Buffer.from("hello"),{"content-length":"5"});
  assert.equal((await append(0)).status,200);
@@ -67,6 +110,42 @@ async function main(){
  assert.equal(fs.readFileSync(local,"utf8"),"conflict");
  fs.unlinkSync(local);await run();
  assert.equal((await call("files/"+current[0].id+"/content")).status,200);
+ const snap=await (await call("assistant")).json();
+ assert.equal((await (await call("assistant",undefined,outside)).json()).files.length,0);
+ const {knowledge,streamLine,risky}=require(src+"/lib/brain");
+ const {prepare}=require(src+"/lib/assistant-answer");
+ const {conversation,followUp}=require(src+"/lib/conversation");
+ const {askModel}=require(src+"/lib/assistant-answer");
+ const history=[{role:"user",content:"Find my invoices"},{role:"assistant",content:"Two results",ids:["b","a"]}];
+ const examples=[{id:"a",name:"A",size_bytes:2},{id:"b",name:"B",size_bytes:1}];
+ assert.equal(followUp("summarize the first one",history,examples)[0].id,"b");
+ assert.equal(followUp("which one is largest?",history,examples)[0].id,"a");
+ assert.equal(conversation("What did I ask last?",history,"English","Drive",false),"Find my invoices");
+ assert.match(conversation("hello",[],"English","Drive",false),/Hi!/);
+ const routeFetch=global.fetch;
+ process.env.FOUNDR_AI_URL="http://assistant.test";
+ let forwarded;
+ global.fetch=async (url,opts)=>{
+   if(url.startsWith("http://assistant.test/")){
+     forwarded=JSON.parse(opts.body);
+     return new Response('data: {"event":"token","text":"Hi"}\n\ndata: {"event":"done","text":"Hi there"}\n\n',{headers:{"Content-Type":"text/event-stream"}});
+   }
+   return routeFetch(origin+url,{...opts,headers:{...opts.headers,Authorization:"Bearer "+token}});
+ };
+ const reply=await askModel("Hi",[],[],{},[],"English",new AbortController().signal,()=>{},true);
+ assert.equal(reply,"Hi there");
+ assert.equal(forwarded.messages.at(-1).content,"Hi");
+ assert.equal(forwarded.messages.length,2);
+ assert(!JSON.stringify(forwarded).includes("Hello.txt"));
+ global.fetch=routeFetch;
+ delete process.env.FOUNDR_AI_URL;
+ console.log("PASS: greetings, conversational context, ordered follow-ups, isolated general chat stream");
+ const graph=knowledge(snap,{[file.id]:"Invoice total 50"});
+ assert.equal(graph.search("receipts payment",null)[0].file.id,file.id);
+ assert.equal(prepare("create a folder for Projects",snap,graph,null,[],{},"English").proposal.kind,"create");
+ assert.equal(streamLine('data: {"event":"token","text":"hello"}',""),"hello");
+ assert(risky("passport.pdf"));
+ console.log("PASS: assistant isolation, preferences, contextual retrieval, proposals and SSE");
  console.log("PASS: resume, bytes, public limits, analytics, alerts, organizer, two-way sync, conflicts and deletion protection");
 }
 main().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>{global.__f0undrDriveSqlite?.close();process.chdir(__dirname);fs.rmSync(temp,{recursive:true,force:true})});

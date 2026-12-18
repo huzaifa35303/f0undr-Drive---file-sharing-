@@ -89,6 +89,15 @@ const SCHEMA_STATEMENTS = [
     created_at TEXT NOT NULL,
     UNIQUE(resource_type, resource_id, shared_with_user_id)
   )`,
+  `CREATE TABLE IF NOT EXISTS assistant_records (
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    payload TEXT NOT NULL,
+    pinned INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY(user_id, id)
+  )`,
   `CREATE TABLE IF NOT EXISTS activity_logs (
     id TEXT PRIMARY KEY,
     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,

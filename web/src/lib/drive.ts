@@ -156,11 +156,14 @@ export async function getBreadcrumbs(
 export async function collectDescendantFolderIds(rootFolderId: string): Promise<string[]> {
   const db = await getDb();
   const ids: string[] = [rootFolderId];
+  const seen = new Set(ids);
   const queue: string[] = [rootFolderId];
   while (queue.length > 0) {
     const curr = queue.shift()!;
     const children = await db.queryAll<{ id: string }>("SELECT id FROM folders WHERE parent_id = ?", [curr]);
     for (const child of children) {
+      if (seen.has(child.id)) continue;
+      seen.add(child.id);
       ids.push(child.id);
       queue.push(child.id);
     }
@@ -168,18 +171,23 @@ export async function collectDescendantFolderIds(rootFolderId: string): Promise<
   return ids;
 }
 
-export async function permanentlyDeleteFolderTree(folderId: string): Promise<void> {
+export async function permanentlyDeleteFolderTree(folderId: string, ownerId: string) {
   const db = await getDb();
   const allFolderIds = await collectDescendantFolderIds(folderId);
   const placeholders = allFolderIds.map(() => "?").join(",");
 
-  const files = await db.queryAll<{ id: string; storage_key: string }>(
-    `SELECT id, storage_key FROM files WHERE folder_id IN (${placeholders})`,
+  const owned = await db.queryAll<{id:string}>(
+    `SELECT id FROM folders WHERE owner_id = ? AND id IN (${placeholders})`, [ownerId,...allFolderIds]
+  );
+  if (owned.length !== allFolderIds.length) throw Error("Folder ownership changed");
+  const files = await db.queryAll<{ id: string; storage_key: string; owner_id:string }>(
+    `SELECT id, storage_key, owner_id FROM files WHERE folder_id IN (${placeholders})`,
     allFolderIds
   );
 
+  if (files.some(f => f.owner_id !== ownerId)) throw Error("Mixed ownership");
   for (const file of files) {
-    await deleteBlob(file.storage_key);
+    await deleteBlob(file.storage_key, true);
     await db.execute("DELETE FROM share_links WHERE resource_type = 'file' AND resource_id = ?", [file.id]);
     await db.execute("DELETE FROM item_shares WHERE resource_type = 'file' AND resource_id = ?", [file.id]);
   }
@@ -190,7 +198,15 @@ export async function permanentlyDeleteFolderTree(folderId: string): Promise<voi
   }
 
   await db.execute(`DELETE FROM files WHERE folder_id IN (${placeholders})`, allFolderIds);
-  await db.execute("DELETE FROM folders WHERE id = ?", [folderId]);
+  // Explicitly remove descendants even when an older database lacks ON DELETE CASCADE.
+  for (const id of [...allFolderIds].reverse()) {
+    const deleted = await db.queryOne("DELETE FROM folders WHERE id = ? AND owner_id = ? RETURNING id", [id,ownerId]);
+    if (!deleted) throw Error("Folder deletion not confirmed");
+  }
+  if (await db.queryOne(`SELECT id FROM folders WHERE id IN (${placeholders}) LIMIT 1`,allFolderIds)) {
+    throw Error("Folder still present");
+  }
+  return {folders:allFolderIds,files:files.map(f=>f.id)};
 }
 
 export async function ensureNestedFolder(

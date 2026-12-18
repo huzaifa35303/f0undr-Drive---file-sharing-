@@ -5,6 +5,8 @@ import { useTransfers } from "./Transfers";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
+  CircleCheck,
+  CircleAlert,
   Activity,
   Bot,
   ChevronRight,
@@ -146,21 +148,28 @@ export function DriveWorkspace({ user, initialUsage, onLogout, onUserDeleted }: 
   const [newMenuOpen, setNewMenuOpen] = useState(false);
 
   const [previewFile, setPreviewFile] = useState<DriveFile | null>(null);
-  const [shareTarget, setShareTarget] = useState<{ type: "file" | "folder"; id: string; name: string } | null>(null);
+  const [shareTarget, setShareTarget] = useState<{ type: "file" | "folder"; id: string; name: string; expiry?:string } | null>(null);
+  const [organizeRequest,setOrganizeRequest]=useState(0);
   const [aiOpen, setAiOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const [newFolderOpen, setNewFolderOpen] = useState(false);
   const [newFolderName, setNewFolderName] = useState("");
   const [renameTarget, setRenameTarget] = useState<{ type: "file" | "folder"; id: string; name: string } | null>(null);
   const [renameValue, setRenameValue] = useState("");
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<{message:string;error:boolean} | null>(null);
+  const latestRequest = useRef(0);
+  const deleting = useRef(new Set<string>());
+  useEffect(() => {
+    if (!toast) return;
+    const timeout = setTimeout(() => setToast(null), toast.error ? 6000 : 3600);
+    return () => clearTimeout(timeout);
+  }, [toast]);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const folderInputRef = useRef<HTMLInputElement>(null);
 
-  function showToast(msg: string) {
-    setToast(msg);
-    setTimeout(() => setToast((curr) => (curr === msg ? null : curr)), 2800);
+  function showToast(message: string, error = false) {
+    setToast({message,error});
   }
 
   useEffect(() => {
@@ -189,6 +198,7 @@ export function DriveWorkspace({ user, initialUsage, onLogout, onUserDeleted }: 
   }, [user.id, section]);
 
   const fetchItems = useCallback(async () => {
+    const request = ++latestRequest.current;
     setLoading(true);
     try {
       if (section === "activity" && !searchQuery.trim()) {
@@ -215,16 +225,20 @@ export function DriveWorkspace({ user, initialUsage, onLogout, onUserDeleted }: 
       if (searchQuery.trim()) {
         params.set("q", searchQuery.trim());
       }
-      const res = await fetch(`/api/items?${params.toString()}`);
+      const res = await fetch(`/api/items?${params.toString()}`, { cache: "no-store" });
+      if (!res.ok) throw Error("Refresh failed");
       if (res.ok) {
         const data = await res.json();
+        if (request !== latestRequest.current) return;
         setFolders(data.folders ?? []);
         setFiles(data.files ?? []);
         setBreadcrumbs(data.breadcrumbs ?? []);
         if (data.usage) setUsage(data.usage);
       }
+    } catch {
+      if (request === latestRequest.current) showToast("Could not refresh Drive. Please retry.", true);
     } finally {
-      setLoading(false);
+      if (request === latestRequest.current) setLoading(false);
     }
   }, [section, currentFolderId, searchQuery]);
 
@@ -232,8 +246,10 @@ export function DriveWorkspace({ user, initialUsage, onLogout, onUserDeleted }: 
     const timer = setTimeout(() => {
       fetchItems();
     }, searchQuery ? 180 : 0);
-    return () => clearTimeout(timer);
+    return () => { clearTimeout(timer); latestRequest.current++; };
   }, [fetchItems, searchQuery]);
+  const currentRefresh = useRef(fetchItems);
+  currentRefresh.current = fetchItems;
 
   const {enqueue, uploading, panel} = useTransfers(fetchItems);
   function uploadEntries(entries: DroppedEntryFile[]) {
@@ -267,7 +283,7 @@ export function DriveWorkspace({ user, initialUsage, onLogout, onUserDeleted }: 
       fetchItems();
     } else {
       const data = await res.json();
-      showToast(data.error ?? "Could not create folder.");
+      showToast(data.error ?? "Could not create folder.", true);
     }
   }
 
@@ -306,18 +322,33 @@ export function DriveWorkspace({ user, initialUsage, onLogout, onUserDeleted }: 
       fetchItems();
     } else {
       const data = await res.json();
-      showToast(data.error ?? "Action denied.");
+      showToast(data.error ?? "Action denied.", true);
     }
   }
 
   async function handlePermanentDelete(type: "file" | "folder", id: string) {
-    const res = await fetch(`/api/items/${type}/${id}`, { method: "DELETE" });
-    if (res.ok) {
-      showToast("Deleted permanently.");
-      fetchItems();
-    } else {
-      const data = await res.json();
-      showToast(data.error ?? "Delete failed.");
+    if (deleting.current.has(id)) return;
+    const item = (type === "folder" ? folders : files).find(row => row.id === id);
+    if (!item || !window.confirm("Permanently delete “" + item.name + "”" +
+      (type === "folder" ? " and all its contents" : "") + "? This cannot be undone.")) return;
+    deleting.current.add(id);
+    try {
+      const res = await fetch(`/api/items/${type}/${encodeURIComponent(id)}`, {method:"DELETE"});
+      const data = await res.json().catch(() => null);
+      const removed = data?.removed;
+      if (!res.ok || data?.ok !== true || !removed?.[type === "folder" ? "folders" : "files"]?.includes(id)) {
+        showToast(data?.error || "Deletion could not be confirmed. Check Trash and retry.", true);
+        return;
+      }
+      latestRequest.current++;
+      setFolders(prev => prev.filter(row => !removed.folders.includes(row.id)));
+      setFiles(prev => prev.filter(row => !removed.files.includes(row.id)));
+      showToast("“" + item.name + "” permanently deleted.");
+    } catch {
+      showToast("Connection interrupted. Check Trash before retrying.", true);
+    } finally {
+      deleting.current.delete(id);
+      void currentRefresh.current();
     }
   }
 
@@ -645,7 +676,7 @@ export function DriveWorkspace({ user, initialUsage, onLogout, onUserDeleted }: 
         </header>
 
         <main className="flex-1 p-4 sm:p-6 max-w-7xl w-full mx-auto">
-          {section==="my-drive" && !searchQuery && <DriveTools key={currentFolderId||"root"} files={files} folderId={currentFolderId} preview={setPreviewFile} refresh={fetchItems}/> }
+          {section==="my-drive" && !searchQuery && <DriveTools organizeRequest={organizeRequest} clearRequest={()=>setOrganizeRequest(0)} key={currentFolderId||"root"} files={files} folderId={currentFolderId} preview={setPreviewFile} refresh={fetchItems}/> }
           <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
             <div className="flex items-center flex-wrap gap-1.5 text-sm">
               <button
@@ -1287,7 +1318,18 @@ export function DriveWorkspace({ user, initialUsage, onLogout, onUserDeleted }: 
 
       <ShareModal target={shareTarget} onClose={() => setShareTarget(null)} />
 
-      <FounderAiDrawer open={aiOpen} onClose={() => setAiOpen(false)} />
+      <FounderAiDrawer open={aiOpen} onClose={() => setAiOpen(false)}
+        folderId={section==="my-drive" ? currentFolderId : null}
+        onPreview={async (id) => {
+          const result=await fetch("/api/assistant");
+          if(!result.ok)return;
+          const file=(await result.json()).files.find((f: DriveFile)=>f.id===id);
+          if(file){setAiOpen(false);setPreviewFile(file)}
+        }}
+        onShare={(file,hours)=>{setAiOpen(false);setShareTarget({type:"file",id:file.id,name:file.name,expiry:hours})}}
+        onOrganize={()=>{setSection("my-drive");setSearchQuery("");if(section!=="my-drive")setCurrentFolderId(null);setAiOpen(false);setOrganizeRequest(n=>n+1)}}
+        refresh={fetchItems}
+      />
 
       <AccountModal
         open={accountOpen}
@@ -1298,8 +1340,11 @@ export function DriveWorkspace({ user, initialUsage, onLogout, onUserDeleted }: 
 
       {panel}
       {toast && (
-        <div role="status" className="fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-xl bg-[#111827] text-white text-sm shadow-lg">
-          {toast}
+        <div role={toast.error ? "alert" : "status"} className="drive-toast">
+          {toast.error ? <CircleAlert size={20} className="shrink-0 text-red-300"/> : <CircleCheck size={20} className="shrink-0 text-emerald-300"/>}
+          <span className="min-w-0 break-words">{toast.message}</span>
+          <button type="button" aria-label="Dismiss notification" onClick={() => setToast(null)}
+            className="ml-auto rounded-md p-1.5 text-slate-300 hover:bg-white/10 hover:text-white"><X size={16}/></button>
         </div>
       )}
     </div>
