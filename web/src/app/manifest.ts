@@ -7,8 +7,8 @@ export default function manifest(): MetadataRoute.Manifest {
     description: "Secure cloud file storage, previews, and link sharing.",
     start_url: "/",
     display: "standalone",
-    background_color: "#f6f7f9",
-    theme_color: "#0f52ba",
+    background_color: "#f7f7f6",
+    theme_color: "#f7f7f6",
     icons: [
       {
         src: "/icon.svg",

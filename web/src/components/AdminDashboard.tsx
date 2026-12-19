@@ -416,7 +416,7 @@ export function AdminDashboard({ currentUser }: { currentUser: DriveUser }) {
               </div>
             </div>
             <div className="h-2.5 rounded-full bg-[var(--surface-muted)] overflow-hidden flex">
-              <div style={{ width: `${(breakdown.docsBytes / totalUsed) * 100}%` }} className="bg-[#0f52ba]" />
+              <div style={{ width: `${(breakdown.docsBytes / totalUsed) * 100}%` }} className="bg-[var(--accent)]" />
               <div style={{ width: `${(breakdown.imagesBytes / totalUsed) * 100}%` }} className="bg-[#0f766e]" />
               <div style={{ width: `${(breakdown.mediaBytes / totalUsed) * 100}%` }} className="bg-[#b45309]" />
               <div style={{ width: `${(breakdown.otherBytes / totalUsed) * 100}%` }} className="bg-[#64748b]" />

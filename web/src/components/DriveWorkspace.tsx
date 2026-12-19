@@ -123,12 +123,12 @@ async function readDataTransferFiles(dataTransfer: DataTransfer): Promise<Droppe
 function FileTypeIcon({ mime, name }: { mime: string; name: string }) {
   if (mime.startsWith("image/")) return <FileImage className="w-5 h-5 text-[#0f766e]" aria-hidden="true" />;
   if (mime.startsWith("video/")) return <FileVideo className="w-5 h-5 text-[#b45309]" aria-hidden="true" />;
-  if (mime.startsWith("audio/")) return <FileAudio className="w-5 h-5 text-[#0f52ba]" aria-hidden="true" />;
+  if (mime.startsWith("audio/")) return <FileAudio className="w-5 h-5 text-[var(--accent)]" aria-hidden="true" />;
   if (mime === "application/pdf" || mime.startsWith("text/markdown")) {
     return <FileText className="w-5 h-5 text-[#b91c1c]" aria-hidden="true" />;
   }
   if (/\.(json|ts|tsx|js|jsx|css|html|py|sql)$/i.test(name) || mime === "application/json") {
-    return <FileCode className="w-5 h-5 text-[#0f52ba]" aria-hidden="true" />;
+    return <FileCode className="w-5 h-5 text-[var(--accent)]" aria-hidden="true" />;
   }
   return <FileIcon className="w-5 h-5 text-[var(--ink-muted)]" aria-hidden="true" />;
 }
@@ -537,7 +537,7 @@ export function DriveWorkspace({ user, initialUsage, initialListing, onLogout, o
                   onClick={() => switchSection(item.id)}
                   className={`w-full px-3 py-2 rounded-lg text-sm font-medium flex items-center gap-3 transition-colors ${
                     active
-                      ? "bg-[var(--accent-soft)] text-[var(--accent)]"
+                      ? "bg-[var(--accent-soft)] text-[var(--accent)] font-semibold"
                       : "text-[var(--ink-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--ink)]"
                   }`}
                 >

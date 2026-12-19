@@ -318,7 +318,7 @@ export default function App() {
       )}
 
       {loading ? (
-        <ActivityIndicator style={{ marginTop: 40 }} color="#0f52ba" />
+        <ActivityIndicator style={{ marginTop: 40 }} color="#252527" />
       ) : (
         <FlatList
           data={combined}
@@ -360,13 +360,13 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
-  authContainer: { flex: 1, backgroundColor: "#f6f7f9", padding: 24, justifyContent: "center" },
-  brand: { fontSize: 28, fontWeight: "700", color: "#111827" },
-  subtitle: { fontSize: 14, color: "#525d6d", marginBottom: 24, marginTop: 4 },
-  label: { fontSize: 13, fontWeight: "600", color: "#111827", marginBottom: 6, marginTop: 12 },
+  authContainer: { flex: 1, backgroundColor: "#f7f7f6", padding: 24, justifyContent: "center" },
+  brand: { fontSize: 28, fontWeight: "700", color: "#1b1b1c" },
+  subtitle: { fontSize: 14, color: "#606064", marginBottom: 24, marginTop: 4 },
+  label: { fontSize: 13, fontWeight: "600", color: "#1b1b1c", marginBottom: 6, marginTop: 12 },
   input: {
     backgroundColor: "#ffffff",
-    borderColor: "#dde2ea",
+    borderColor: "#dfdfdc",
     borderWidth: 1,
     borderRadius: 10,
     paddingHorizontal: 12,
@@ -374,51 +374,51 @@ const styles = StyleSheet.create({
     fontSize: 14,
   },
   primaryBtn: {
-    backgroundColor: "#0f52ba",
+    backgroundColor: "#252527",
     borderRadius: 10,
     paddingVertical: 13,
     alignItems: "center",
     marginTop: 20,
   },
   primaryBtnText: { color: "#ffffff", fontWeight: "600", fontSize: 15 },
-  container: { flex: 1, backgroundColor: "#f6f7f9" },
+  container: { flex: 1, backgroundColor: "#f7f7f6" },
   header: {
     backgroundColor: "#ffffff",
     paddingHorizontal: 16,
     paddingVertical: 12,
     borderBottomWidth: 1,
-    borderBottomColor: "#dde2ea",
+    borderBottomColor: "#dfdfdc",
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
   },
-  headerTitle: { fontSize: 17, fontWeight: "700", color: "#111827" },
-  headerSub: { fontSize: 12, color: "#525d6d" },
+  headerTitle: { fontSize: 17, fontWeight: "700", color: "#1b1b1c" },
+  headerSub: { fontSize: 12, color: "#606064" },
   headerActions: { flexDirection: "row", gap: 8 },
-  uploadBtn: { backgroundColor: "#0f52ba", paddingHorizontal: 12, paddingVertical: 8, borderRadius: 8 },
+  uploadBtn: { backgroundColor: "#252527", paddingHorizontal: 12, paddingVertical: 8, borderRadius: 8 },
   uploadBtnText: { color: "#ffffff", fontSize: 13, fontWeight: "600" },
-  ghostBtn: { paddingHorizontal: 10, paddingVertical: 8, borderRadius: 8, borderWidth: 1, borderColor: "#dde2ea" },
-  ghostBtnText: { color: "#111827", fontSize: 13 },
+  ghostBtn: { paddingHorizontal: 10, paddingVertical: 8, borderRadius: 8, borderWidth: 1, borderColor: "#dfdfdc" },
+  ghostBtnText: { color: "#1b1b1c", fontSize: 13 },
   tabs: { flexDirection: "row", gap: 8, paddingHorizontal: 16, paddingTop: 12 },
-  tab: { paddingHorizontal: 12, paddingVertical: 7, borderRadius: 8, backgroundColor: "#eef1f5" },
-  tabActive: { backgroundColor: "#e8f0fe" },
-  tabText: { fontSize: 13, color: "#525d6d", fontWeight: "500" },
-  tabTextActive: { color: "#0f52ba", fontWeight: "600" },
+  tab: { paddingHorizontal: 12, paddingVertical: 7, borderRadius: 8, backgroundColor: "#f1f1ef" },
+  tabActive: { backgroundColor: "#eaeae7" },
+  tabText: { fontSize: 13, color: "#606064", fontWeight: "500" },
+  tabTextActive: { color: "#252527", fontWeight: "600" },
   backRow: { paddingHorizontal: 16, paddingTop: 12 },
-  backText: { color: "#0f52ba", fontSize: 13, fontWeight: "600" },
-  emptyText: { textAlign: "center", color: "#525d6d", marginTop: 40 },
+  backText: { color: "#252527", fontSize: 13, fontWeight: "600" },
+  emptyText: { textAlign: "center", color: "#606064", marginTop: 40 },
   card: {
     backgroundColor: "#ffffff",
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: "#dde2ea",
+    borderColor: "#dfdfdc",
     padding: 14,
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
   },
-  itemName: { fontSize: 14, fontWeight: "600", color: "#111827" },
-  itemMeta: { fontSize: 12, color: "#525d6d", marginTop: 2 },
-  shareChip: { backgroundColor: "#eef1f5", paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8 },
-  shareChipText: { fontSize: 12, fontWeight: "600", color: "#111827" },
+  itemName: { fontSize: 14, fontWeight: "600", color: "#1b1b1c" },
+  itemMeta: { fontSize: 12, color: "#606064", marginTop: 2 },
+  shareChip: { backgroundColor: "#f1f1ef", paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8 },
+  shareChipText: { fontSize: 12, fontWeight: "600", color: "#1b1b1c" },
 });
