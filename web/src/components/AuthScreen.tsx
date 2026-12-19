@@ -5,11 +5,12 @@ import Link from "next/link";
 import { ArrowRight, Lock, Mail, ShieldCheck, User } from "lucide-react";
 import { DriveUser, StorageUsage } from "@/lib/format";
 import { LegalFooter } from "./LegalFooter";
-import { AuthMark } from "./LoadingUI";
+import { HumanCheck, type Proof } from "./HumanCheck";
+import { AuthMark, InlineSpinner } from "./LoadingUI";
 
 interface AuthScreenProps {
   hasUsers: boolean;
-  onAuthenticated: (user: DriveUser, usage: StorageUsage) => void;
+  onAuthenticated: (user: DriveUser, usage: StorageUsage, listing: Promise<Response|null>) => void;
 }
 
 export function AuthScreen({ hasUsers, onAuthenticated }: AuthScreenProps) {
@@ -20,21 +21,34 @@ export function AuthScreen({ hasUsers, onAuthenticated }: AuthScreenProps) {
   const [ageConfirmed, setAgeConfirmed] = useState(false);
   const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [marketingOptIn, setMarketingOptIn] = useState(false);
+  const [step,setStep]=useState<{ticket:string;setup:boolean}|null>(null);
+  const [accountKey,setAccountKey]=useState("");
+  const [repeat,setRepeat]=useState("");
+  const [human,setHuman]=useState<Proof|null>(null);
+  const [revision,setRevision]=useState(0);
+  const creating=mode==="register"||step?.setup;
+  function restart(){
+    setStep(null);setPassword("");setAccountKey("");setRepeat("");setVerified(false);
+    setHuman(null);setRevision(n=>n+1);setError(null);
+  }
   const [verified, setVerified] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (loading) return;
+    if (loading||(!step&&!human)) return;
+    if(creating&&accountKey===password){setError("Choose a key different from your password.");return}
+    if(creating&&accountKey!==repeat){setError("Your account keys do not match.");return}
     setLoading(true);
     setError(null);
     try {
       const res = await fetch("/api/auth", {
+        signal: AbortSignal.timeout(20000),
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: mode,
+        body: JSON.stringify(step ? {action:"key",ticket:step.ticket,key:accountKey,confirmKey:repeat} : {
+          action: mode, human, key:accountKey, confirmKey:repeat,
           email,
           password,
           name,
@@ -44,17 +58,25 @@ export function AuthScreen({ hasUsers, onAuthenticated }: AuthScreenProps) {
         }),
       });
       const data = await res.json();
+      if(res.status===202&&data.ticket){
+        setStep({ticket:data.ticket,setup:data.setup});setPassword("");setHuman(null);return;
+      }
       if (!res.ok) {
+        if(data.restart)restart();
+        else if(!step){setHuman(null);setRevision(n=>n+1)}
+        else {setAccountKey("");setRepeat("")}
         setError(data.error ?? "Authentication failed.");
         return;
       }
       if (!data.user || !data.usage) throw new Error("Incomplete session");
+      const listing=fetch("/api/items?section=my-drive",{cache:"no-store",signal:AbortSignal.timeout(15000)}).catch(()=>null);
       setVerified(true);
       if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-        await new Promise(resolve => window.setTimeout(resolve, 850));
+        await new Promise(resolve => window.setTimeout(resolve, 620));
       }
-      onAuthenticated(data.user, data.usage);
+      onAuthenticated(data.user, data.usage,listing);
     } catch {
+      if(!step){setHuman(null);setRevision(n=>n+1)}
       setVerified(false);
       setError("Network error while authenticating.");
     } finally {
@@ -64,18 +86,19 @@ export function AuthScreen({ hasUsers, onAuthenticated }: AuthScreenProps) {
 
   return (
     <div className="min-h-screen bg-[var(--bg)] flex flex-col">
-      {loading && (
+      {loading&&!verified&&<div role="status" aria-label="Checking sign-in" className="fd-loading-line"/>}
+      {verified && (
         <div role="status" aria-live="polite" className="fixed inset-0 z-50 grid place-items-center bg-[var(--bg)] p-6 text-center">
           <div className="grid justify-items-center gap-5">
             <AuthMark key={verified ? "success" : "checking"} state={verified ? "success" : "checking"} />
             <p className="text-lg font-semibold tracking-tight">
-              {verified ? (mode === "login" ? "Signed in" : "Account created")
+              {verified ? (creating ? "Account key saved" : "Correct key · Signed in")
                 : (mode === "login" ? "Verifying your sign-in…" : "Creating your account…")}
             </p>
           </div>
         </div>
       )}
-      <div inert={loading} className="flex-1 flex flex-col lg:flex-row">
+      <div inert={loading} className="flex-1 flex flex-col-reverse lg:flex-row">
         <div className="lg:w-1/2 bg-[var(--surface)] border-b lg:border-b-0 lg:border-r border-[var(--line)] p-8 lg:p-16 flex flex-col justify-between">
           <div className="flex items-center gap-3">
             <img src="/icon.svg" width="40" height="40" alt="" />
@@ -131,7 +154,7 @@ export function AuthScreen({ hasUsers, onAuthenticated }: AuthScreenProps) {
                 role="tab"
                 aria-selected={mode === "login"}
                 onClick={() => {
-                  setMode("login");
+                  restart();setMode("login");
                   setError(null);
                 }}
                 className={`flex-1 py-2 text-sm font-medium rounded-md transition-colors ${
@@ -147,7 +170,7 @@ export function AuthScreen({ hasUsers, onAuthenticated }: AuthScreenProps) {
                 role="tab"
                 aria-selected={mode === "register"}
                 onClick={() => {
-                  setMode("register");
+                  restart();setMode("register");
                   setError(null);
                 }}
                 className={`flex-1 py-2 text-sm font-medium rounded-md transition-colors ${
@@ -160,7 +183,8 @@ export function AuthScreen({ hasUsers, onAuthenticated }: AuthScreenProps) {
               </button>
             </div>
 
-            <form onSubmit={handleSubmit} className="space-y-4">
+            <form onSubmit={handleSubmit} className="space-y-4" aria-busy={loading}>
+              {!step && <>
               {mode === "register" && (
                 <div>
                   <label htmlFor="auth-name" className="block text-sm font-medium text-[var(--ink)] mb-1.5">
@@ -272,6 +296,19 @@ export function AuthScreen({ hasUsers, onAuthenticated }: AuthScreenProps) {
                 </div>
               )}
 
+              </>}
+              {(step||mode==="register")&&<section className="space-y-3 fd-key-step">
+                <h2 className="font-semibold">{creating?"Create your account key":"Enter your account key"}</h2>
+                <p className="text-xs text-[var(--ink-muted)]">{creating?"Use 12–128 characters, different from your password. Save this key in a password manager. You’ll need it every time you sign in. There is no self-service recovery.":"Your password was accepted. Enter the separate key for "+email+" to finish signing in."}</p>
+                <label className="block text-sm">Account key
+                  <input autoFocus={!!step} autoComplete={creating?"new-password":"off"} required type="password" minLength={creating?12:1} maxLength={128} value={accountKey} onChange={e=>{setAccountKey(e.target.value);setError(null)}} className="mt-1 block w-full rounded-lg border border-[var(--line)] px-3 py-2.5"/>
+                </label>
+                {creating&&<label className="block text-sm">Confirm account key
+                  <input autoComplete="new-password" required type="password" minLength={12} maxLength={128} value={repeat} onChange={e=>setRepeat(e.target.value)} className="mt-1 block w-full rounded-lg border border-[var(--line)] px-3 py-2.5"/>
+                </label>}
+                {step&&<button className="text-sm text-[var(--accent)]" type="button" onClick={restart}>Back to sign-in</button>}
+              </section>}
+              {!step&&<HumanCheck key={revision} purpose="auth" onChange={setHuman}/>}
               {error && (
                 <div role="alert" className="flex items-center gap-3 p-3 rounded-lg bg-[var(--danger-soft)] text-[var(--danger)] text-sm">
                   <AuthMark state="failed" />
@@ -281,17 +318,17 @@ export function AuthScreen({ hasUsers, onAuthenticated }: AuthScreenProps) {
 
               <button
                 type="submit"
-                disabled={loading}
+                disabled={loading||(!step&&!human)}
                 className="w-full py-2.5 px-4 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-sm font-medium flex items-center justify-center gap-2 disabled:opacity-60 transition-colors"
               >
                 {loading ? (
                   <>
 
-                    <span>{mode === "login" ? "Signing in..." : "Creating account..."}</span>
+                    <InlineSpinner/><span>{step?"Checking key…":"Verifying…"}</span>
                   </>
                 ) : (
                   <>
-                    <span>{mode === "login" ? "Sign in" : "Create account"}</span>
+                    <span>{step?(creating?"Save key and sign in":"Verify key and sign in"):mode==="login"?"Continue":"Create account"}</span>
                     <ArrowRight className="w-4 h-4" aria-hidden="true" />
                   </>
                 )}

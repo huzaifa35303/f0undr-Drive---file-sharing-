@@ -245,3 +245,24 @@
 @keyframes drive-notice {
   from { opacity: 0; transform: translate(-50%, -8px); }
 }
+
+@media (prefers-reduced-motion: no-preference) {
+  .fd-key-step { animation: fd-rise .2s ease-out; }
+}
+
+.fd-loading-line {
+  position:fixed; inset:0 0 auto; height:3px; z-index:60;
+  background:var(--accent-soft); overflow:hidden; pointer-events:none;
+}
+.fd-loading-line::before {
+  content:""; display:block; height:100%; background:var(--accent);
+}
+@media(prefers-reduced-motion:no-preference) {
+  .fd-loading-line {animation:fd-reveal .12s .12s backwards}
+  .fd-loading-line::before {width:42%;animation:fd-slide 1.15s ease-in-out infinite}
+  [role="dialog"] {animation:fd-reveal .14s ease-out}
+  .fd-skeleton {animation:fd-reveal .15s .08s backwards}
+  .fd-media {transition:opacity .18s ease-out}
+}
+@keyframes fd-slide {from{transform:translateX(-100%)} to{transform:translateX(240%)}}
+@keyframes fd-reveal {from{opacity:0} to{opacity:1}}

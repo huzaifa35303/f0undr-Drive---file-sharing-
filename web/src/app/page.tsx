@@ -7,6 +7,7 @@ import { DriveWorkspace } from "@/components/DriveWorkspace";
 import { BrandedSplashLoader, useSplashPhase } from "@/components/LoadingUI";
 
 export default function HomePage() {
+  const initialListing = React.useRef<Promise<Response|null> | undefined>(undefined);
   const [checking, setChecking] = useState(true);
   const [hasUsers, setHasUsers] = useState(true);
   const [sessionError, setSessionError] = useState(false);
@@ -24,6 +25,7 @@ export default function HomePage() {
       .then((data) => {
         setHasUsers(Boolean(data.hasUsers));
         if (data.user) {
+          initialListing.current = fetch("/api/items?section=my-drive",{cache:"no-store",signal:AbortSignal.timeout(15000)}).catch(()=>null);
           setUser(data.user);
           if (data.usage) setUsage(data.usage);
         }
@@ -39,6 +41,7 @@ export default function HomePage() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action: "logout" }),
     });
+    initialListing.current=undefined;
     setUser(null);
     setHasUsers(true);
   }
@@ -54,7 +57,8 @@ export default function HomePage() {
     return (
       <AuthScreen
         hasUsers={hasUsers}
-        onAuthenticated={(u, s) => {
+        onAuthenticated={(u, s, listing) => {
+          initialListing.current=listing;
           setUser(u);
           setHasUsers(true);
           if (s) setUsage(s);
@@ -67,8 +71,10 @@ export default function HomePage() {
     <DriveWorkspace
       user={user}
       initialUsage={usage}
+      initialListing={initialListing.current}
       onLogout={handleLogout}
       onUserDeleted={() => {
+        initialListing.current=undefined;
         setUser(null);
       }}
     />

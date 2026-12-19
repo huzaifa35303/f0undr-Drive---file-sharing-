@@ -53,11 +53,15 @@ export function ShareModal({ target, onClose }: ShareModalProps) {
 
   useEffect(()=>{setExpiryHours((target as (ShareTarget & {expiry?:string}) | null)?.expiry ?? "never");},[target]);
 
+  const pending = React.useRef<AbortController|null>(null);
+  useEffect(()=>()=>pending.current?.abort(),[]);
   async function loadShares(t: ShareTarget) {
+    pending.current?.abort();
+    const controller=pending.current=new AbortController();
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch(`/api/shares?resourceType=${t.type}&resourceId=${t.id}`);
+      const res = await fetch(`/api/shares?resourceType=${t.type}&resourceId=${t.id}`,{signal:controller.signal});
       const data = await res.json();
       if (!res.ok) {
         setError(data.error ?? "Failed to load shares.");
@@ -66,9 +70,9 @@ export function ShareModal({ target, onClose }: ShareModalProps) {
       setLinks(data.links ?? []);
       setUserShares(data.userShares ?? []);
     } catch {
-      setError("Network error while loading share settings.");
+      if(!controller.signal.aborted)setError("Network error while loading share settings.");
     } finally {
-      setLoading(false);
+      if(!controller.signal.aborted)setLoading(false);
     }
   }
 

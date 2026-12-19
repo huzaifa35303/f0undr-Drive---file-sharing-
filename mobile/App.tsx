@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
+  ScrollView,
   Alert,
   FlatList,
   Platform,
@@ -79,19 +80,37 @@ export default function App() {
     loadItems();
   }, [loadItems]);
 
+  const [step,setStep]=useState<{ticket:string;setup:boolean}|null>(null);
+  const [accountKey,setAccountKey]=useState("");
+  const [repeat,setRepeat]=useState("");
+  const [question,setQuestion]=useState<{id:string;question:string}|null>(null);
+  const [answer,setAnswer]=useState("");
+  function resetLogin(){
+    setStep(null);setAccountKey("");setRepeat("");setPassword("");setQuestion(null);setAnswer("");
+  }
   async function handleLogin() {
     setLoading(true);
     try {
+      if(!step&&!question){
+        const check=await fetch(apiBase+"/api/auth/challenge?purpose=auth");
+        if(!check.ok)throw Error();
+        setQuestion(await check.json());return;
+      }
       const res = await fetch(`${apiBase}/api/auth`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "login", email, password }),
+        body: JSON.stringify(step?{action:"key",key:accountKey,confirmKey:repeat,ticket:step.ticket}:{ action: "login", email, password,human:{id:question?.id,answer} }),
       });
       const data = await res.json();
+      if(res.status===202&&data.ticket){setStep(data);setPassword("");return}
       if (!res.ok) {
+        setQuestion(null);setAnswer("");setAccountKey("");setRepeat("");
+        if(data.restart)resetLogin();
         Alert.alert("Sign in failed", data.error ?? "Check your credentials.");
         return;
       }
+      if(!data.token)throw Error();
+      resetLogin();
       setToken(data.token);
       setUserName(data.user.name);
     } catch {
@@ -167,13 +186,14 @@ export default function App() {
 
   if (!token) {
     return (
-      <SafeAreaView style={styles.authContainer}>
+      <SafeAreaView style={{flex:1}}><ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.authContainer,{flexGrow:1,flex:undefined}]}>
         <StatusBar style="dark" />
         <Text style={styles.brand}>f0undr Drive</Text>
         <Text style={styles.subtitle}>Mobile workspace &amp; file sharing</Text>
 
+        {!step&&<>
         <Text style={styles.label}>Server URL</Text>
-        <TextInput value={apiBase} onChangeText={setApiBase} style={styles.input} autoCapitalize="none" />
+        <TextInput value={apiBase} onChangeText={value=>{resetLogin();setApiBase(value)}} style={styles.input} autoCapitalize="none" />
 
         <Text style={styles.label}>Email</Text>
         <TextInput value={email} onChangeText={setEmail} style={styles.input} autoCapitalize="none" />
@@ -181,10 +201,19 @@ export default function App() {
         <Text style={styles.label}>Password</Text>
         <TextInput value={password} onChangeText={setPassword} style={styles.input} secureTextEntry />
 
+        {question&&<><Text style={styles.label}>Verify you’re human. What is {question.question}?</Text>
+          <TextInput value={answer} onChangeText={setAnswer} keyboardType="number-pad" style={styles.input}/></>}
+        </>}
+        {step&&<>
+          <Text style={styles.label}>{step.setup?"Create a separate account key (12–128 characters). Save it securely.":"Account key"}</Text>
+          <TextInput value={accountKey} onChangeText={setAccountKey} secureTextEntry style={styles.input}/>
+          {step.setup&&<TextInput placeholder="Confirm account key" value={repeat} onChangeText={setRepeat} secureTextEntry style={styles.input}/>}
+          <Pressable onPress={resetLogin}><Text>Back to sign-in</Text></Pressable>
+        </>}
         <Pressable style={styles.primaryBtn} onPress={handleLogin} disabled={loading}>
-          <Text style={styles.primaryBtnText}>{loading ? "Signing in..." : "Sign in"}</Text>
+          <Text style={styles.primaryBtnText}>{loading?"Checking…":step?"Verify key and sign in":"Continue"}</Text>
         </Pressable>
-      </SafeAreaView>
+      </ScrollView></SafeAreaView>
     );
   }
 

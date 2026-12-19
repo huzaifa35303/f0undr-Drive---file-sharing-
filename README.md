@@ -65,3 +65,11 @@ Open f0undr AI from Drive. The expand icon switches between the sidebar and a fu
 ### Conversational AI
 
 Choose General chat in the assistant for conversation without Drive files or saved preferences. Use Drive mode for file questions and ordered follow-ups such as “summarize the second one”. Basic conversation works locally. For open-ended conversation, run `pnpm dev:ai` from `web` with the sibling `f0undr Ai` project installed, or configure `FOUNDR_AI_URL` for a hosted server. Select **Use AI server** to send conversation history to the configured service. Changing modes starts a fresh chat.
+
+## Sign-in and account keys
+
+New accounts choose a separate key of 12–128 characters. Existing and administrator-created accounts enroll on their next password sign-in. Enrollment invalidates older sessions. Save the key in a password manager. There is no self-service key recovery. A second memorized secret is not independent multifactor authentication.
+
+Clients fetch a five-minute question at GET /api/auth/challenge?purpose=auth. Submit the ID and answer in the human field alongside registration or login. Registration includes key and confirmKey. A successful password check returns HTTP 202 with a single-use ticket and setup flag, without a session. Complete POST /api/auth with action key, the ticket, key and, during setup, confirmKey. Only a complete authentication response contains a session. Desktop sync and mobile clients must be updated alongside the server.
+
+The arithmetic question is basic friction for automated submissions. The server checks it once and applies attempt limits. Account deletion requires a fresh account-delete question. Production deployments need database migration permission for the new column, verification tables and indexes. Test rollout with a disposable account before enabling access for the team.

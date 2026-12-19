@@ -11,7 +11,7 @@ import {AssistantVoice} from "./AssistantVoice";
 import {TypingDots} from "./LoadingUI";
 import "./brain.css";
 
-type Props={open:boolean;onClose:()=>void;folderId:string|null;onPreview:(id:string)=>void;onShare:(file:Doc,hours?:string)=>void;onOrganize:()=>void;refresh:()=>void};
+type Props={open:boolean;onClose:()=>void;folderId:string|null;onPreview:(file:Doc)=>void;onShare:(file:Doc,hours?:string)=>void;onOrganize:()=>void;refresh:()=>void};
 const tabs=["Chat","Files","Insights","Memory","History"] as const;
 type Tab=typeof tabs[number];
 const icons=[MessageSquare,Network,ShieldCheck,BrainCircuit,History];
@@ -58,8 +58,8 @@ export function FounderAiDrawer({open,onClose,folderId,onPreview,onShare,onOrgan
   useEffect(()=>{
     if(!open)return;
     const c=new AbortController();
-    setData(empty);setNote("");setBusy("Opening Drive");
-    fetch("/api/assistant",{signal:c.signal,cache:"no-store"}).then(async res=>{
+    setNote("");setBusy("Opening Drive");
+    fetch("/api/assistant",{signal:AbortSignal.any([c.signal,AbortSignal.timeout(15000)]),cache:"no-store"}).then(async res=>{
       if(!res.ok)throw Error();
       const d:Snapshot=await res.json();
       if(c.signal.aborted)return;
@@ -159,7 +159,7 @@ export function FounderAiDrawer({open,onClose,folderId,onPreview,onShare,onOrgan
     }catch{setNote("Could not confirm the change. Refresh Drive before retrying.")}
     finally{setBusy("")}
   }
-  const preview=(file:Doc)=>{if(temp)reset();setTexts({});setSelected([]);onPreview(file.id)};
+  const preview=(file:Doc)=>{if(temp)reset();setTexts({});setSelected([]);onPreview(file)};
   const prompts=general?["Hello","What can you do?","How are you?","What did I ask last?"]:lang==="Urdu"?["اس فولڈر کا خلاصہ","اسٹوریج","ڈپلیکیٹ","کل کیا ہوا"]:lang==="Roman Urdu"?["Meri files dikhao","Storage","Duplicate files","Kal kya badla"]:["Summarize this folder","Find duplicates","What changed yesterday?","Organize this folder"];
   const visible=filter?brain.search(filter,folderId):brain.nodes;
   return <div className="brain-backdrop" onClick={close}>

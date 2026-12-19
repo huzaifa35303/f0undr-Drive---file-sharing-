@@ -28,12 +28,23 @@ const SCHEMA_STATEMENTS = [
     email TEXT UNIQUE NOT NULL,
     name TEXT NOT NULL,
     password_hash TEXT NOT NULL,
+    account_key_hash TEXT,
     role TEXT NOT NULL DEFAULT 'user',
     storage_quota_bytes BIGINT NOT NULL DEFAULT 5368709120,
     age_confirmed INTEGER NOT NULL DEFAULT 1,
     accepted_terms_at TEXT,
     marketing_opt_in INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS verification_challenges (
+    id TEXT PRIMARY KEY, purpose TEXT NOT NULL, answer TEXT NOT NULL, expires BIGINT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS login_steps (
+    digest TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    password_hash TEXT NOT NULL, setup INTEGER NOT NULL, expires BIGINT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS verification_limits (
+    id TEXT PRIMARY KEY, attempts INTEGER NOT NULL, expires BIGINT NOT NULL
   )`,
   `CREATE TABLE IF NOT EXISTS sessions (
     id TEXT PRIMARY KEY,
@@ -116,6 +127,11 @@ const SCHEMA_STATEMENTS = [
     message TEXT NOT NULL,
     created_at TEXT NOT NULL
   )`,
+  `CREATE INDEX IF NOT EXISTS idx_activity_user_time ON activity_logs(user_id,created_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_steps_expiry ON login_steps(expires)`,
+  `CREATE INDEX IF NOT EXISTS idx_challenge_expiry ON verification_challenges(expires)`,
+  `CREATE INDEX IF NOT EXISTS idx_folders_parent ON folders(parent_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_files_folder ON files(folder_id)`,
   `CREATE INDEX IF NOT EXISTS idx_folders_owner_parent ON folders(owner_id, parent_id)`,
   `CREATE INDEX IF NOT EXISTS idx_files_owner_folder ON files(owner_id, folder_id)`,
   `CREATE INDEX IF NOT EXISTS idx_share_links_token ON share_links(token)`,
@@ -161,6 +177,7 @@ function getSqliteClient(): DbClient {
     }
     const userColumns = db.prepare("PRAGMA table_info(users)").all() as Array<{ name: string }>;
     const colNames = new Set(userColumns.map((c) => c.name));
+    if (!colNames.has("account_key_hash")) db.exec("ALTER TABLE users ADD COLUMN account_key_hash TEXT");
     if (!colNames.has("role")) db.exec("ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'user'");
     if (!colNames.has("age_confirmed")) db.exec("ALTER TABLE users ADD COLUMN age_confirmed INTEGER NOT NULL DEFAULT 1");
     if (!colNames.has("accepted_terms_at")) db.exec("ALTER TABLE users ADD COLUMN accepted_terms_at TEXT");
@@ -203,6 +220,7 @@ async function getPgClient(): Promise<DbClient> {
       for (const stmt of SCHEMA_STATEMENTS) {
         await pool.query(stmt);
       }
+      await pool.query("ALTER TABLE users ADD COLUMN IF NOT EXISTS account_key_hash TEXT");
       for (const [name, type] of Object.entries(linkColumns)) {
         await pool.query('ALTER TABLE share_links ADD COLUMN IF NOT EXISTS ' + name + ' ' + type);
       }

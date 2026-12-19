@@ -50,7 +50,7 @@ import {
   StorageUsage,
   SystemLogItem,
 } from "@/lib/format";
-import { FilePreviewModal } from "./FilePreviewModal";
+import { FilePreviewModal, type PreviewFile } from "./FilePreviewModal";
 import { ShareModal } from "./ShareModal";
 import { FounderAiDrawer } from "./FounderAiDrawer";
 import { AccountModal } from "./AccountModal";
@@ -62,6 +62,7 @@ type Section = "my-drive" | "shared" | "recent" | "starred" | "activity" | "logs
 interface DriveWorkspaceProps {
   user: DriveUser;
   initialUsage: StorageUsage;
+  initialListing?: Promise<Response|null>;
   onLogout: () => void;
   onUserDeleted: () => void;
 }
@@ -130,7 +131,7 @@ function FileTypeIcon({ mime, name }: { mime: string; name: string }) {
   return <FileIcon className="w-5 h-5 text-[var(--ink-muted)]" aria-hidden="true" />;
 }
 
-export function DriveWorkspace({ user, initialUsage, onLogout, onUserDeleted }: DriveWorkspaceProps) {
+export function DriveWorkspace({ user, initialUsage, initialListing, onLogout, onUserDeleted }: DriveWorkspaceProps) {
   const [section, setSection] = useState<Section>("my-drive");
   const [currentFolderId, setCurrentFolderId] = useState<string | null>(null);
   const [folders, setFolders] = useState<DriveFolder[]>([]);
@@ -147,7 +148,7 @@ export function DriveWorkspace({ user, initialUsage, onLogout, onUserDeleted }: 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [newMenuOpen, setNewMenuOpen] = useState(false);
 
-  const [previewFile, setPreviewFile] = useState<DriveFile | null>(null);
+  const [previewFile, setPreviewFile] = useState<PreviewFile | null>(null);
   const [shareTarget, setShareTarget] = useState<{ type: "file" | "folder"; id: string; name: string; expiry?:string } | null>(null);
   const [organizeRequest,setOrganizeRequest]=useState(0);
   const [aiOpen, setAiOpen] = useState(false);
@@ -192,62 +193,63 @@ export function DriveWorkspace({ user, initialUsage, onLogout, onUserDeleted }: 
         last = event?.id ?? "";
       } catch { /* Retry on the next poll. */ }
     }
-    void checkLinks();
+    const initial = setTimeout(checkLinks, 1200);
     const timer = setInterval(checkLinks, 30000);
-    return () => { stopped = true; clearInterval(timer); };
+    return () => { stopped = true; clearTimeout(initial); clearInterval(timer); };
   }, [user.id, section]);
 
+  const firstListing = useRef(initialListing);
+  const currentLoad = useRef<AbortController | null>(null);
+  const viewKey = JSON.stringify([section,currentFolderId,searchQuery.trim()]);
+  const [loadedView, setLoadedView] = useState("");
+  const [failedView, setFailedView] = useState("");
   const fetchItems = useCallback(async () => {
     const request = ++latestRequest.current;
+    currentLoad.current?.abort();
+    const controller = new AbortController();
+    currentLoad.current = controller;
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(20000)]);
     setLoading(true);
+    setFailedView("");
     try {
-      if (section === "activity" && !searchQuery.trim()) {
-        const res = await fetch("/api/activity");
-        if (res.ok) {
-          const data = await res.json();
-          setActivities(data.logs ?? []);
-        }
-        return;
+      const query=searchQuery.trim();
+      const logs=!query&&(section==="activity"||section==="logs");
+      const params = new URLSearchParams({section});
+      if(currentFolderId&&(section==="my-drive"||section==="shared"))params.set("folderId",currentFolderId);
+      if(query)params.set("q",query);
+      const url=logs?"/api/"+section:"/api/items?"+params.toString();
+      const prefetched = firstListing.current;
+      firstListing.current=undefined;
+      const early=url==="/api/items?section=my-drive" ? await prefetched : null;
+      if(controller.signal.aborted)return;
+      const res=early?.ok?early:await fetch(url,{signal,cache:"no-store"});
+      if(!res.ok)throw Error("Refresh failed");
+      const data=await res.json();
+      if(request!==latestRequest.current)return;
+      if(logs){
+        if(section==="activity")setActivities(data.logs??[]);
+        else setSystemLogs(data.logs??[]);
+      }else{
+        setFolders(data.folders??[]);
+        setFiles(data.files??[]);
+        setBreadcrumbs(data.breadcrumbs??[]);
+        if(data.usage)setUsage(data.usage);
       }
-      if (section === "logs" && !searchQuery.trim()) {
-        const res = await fetch("/api/logs");
-        if (res.ok) {
-          const data = await res.json();
-          setSystemLogs(data.logs ?? []);
-        }
-        return;
+      setLoadedView(viewKey);
+    }catch{
+      if(request===latestRequest.current&&!controller.signal.aborted){
+        setFailedView(viewKey);
+        showToast("Could not refresh Drive. Please retry.",true);
       }
-      const params = new URLSearchParams();
-      params.set("section", section);
-      if (currentFolderId && (section === "my-drive" || section === "shared")) {
-        params.set("folderId", currentFolderId);
-      }
-      if (searchQuery.trim()) {
-        params.set("q", searchQuery.trim());
-      }
-      const res = await fetch(`/api/items?${params.toString()}`, { cache: "no-store" });
-      if (!res.ok) throw Error("Refresh failed");
-      if (res.ok) {
-        const data = await res.json();
-        if (request !== latestRequest.current) return;
-        setFolders(data.folders ?? []);
-        setFiles(data.files ?? []);
-        setBreadcrumbs(data.breadcrumbs ?? []);
-        if (data.usage) setUsage(data.usage);
-      }
-    } catch {
-      if (request === latestRequest.current) showToast("Could not refresh Drive. Please retry.", true);
-    } finally {
-      if (request === latestRequest.current) setLoading(false);
+    }finally{
+      if(request===latestRequest.current)setLoading(false);
     }
-  }, [section, currentFolderId, searchQuery]);
+  }, [section,currentFolderId,searchQuery,viewKey]);
 
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      fetchItems();
-    }, searchQuery ? 180 : 0);
-    return () => { clearTimeout(timer); latestRequest.current++; };
-  }, [fetchItems, searchQuery]);
+  useEffect(()=>{
+    const timer=setTimeout(()=>void fetchItems(),searchQuery.trim()?150:0);
+    return ()=>{clearTimeout(timer);currentLoad.current?.abort();latestRequest.current++};
+  },[fetchItems,searchQuery]);
   const currentRefresh = useRef(fetchItems);
   currentRefresh.current = fetchItems;
 
@@ -676,7 +678,7 @@ export function DriveWorkspace({ user, initialUsage, onLogout, onUserDeleted }: 
         </header>
 
         <main className="flex-1 p-4 sm:p-6 max-w-7xl w-full mx-auto">
-          {section==="my-drive" && !searchQuery && <DriveTools organizeRequest={organizeRequest} clearRequest={()=>setOrganizeRequest(0)} key={currentFolderId||"root"} files={files} folderId={currentFolderId} preview={setPreviewFile} refresh={fetchItems}/> }
+          {loadedView===viewKey && section==="my-drive" && !searchQuery && <DriveTools organizeRequest={organizeRequest} clearRequest={()=>setOrganizeRequest(0)} key={currentFolderId||"root"} files={files} folderId={currentFolderId} preview={setPreviewFile} refresh={fetchItems}/> }
           <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
             <div className="flex items-center flex-wrap gap-1.5 text-sm">
               <button
@@ -735,7 +737,9 @@ export function DriveWorkspace({ user, initialUsage, onLogout, onUserDeleted }: 
             )}
           </div>
 
-          {loading ? (
+          {loading&&<div role="status" aria-label="Updating Drive" className="fd-loading-line"/>}
+          {failedView===viewKey&&<button className="mb-4 rounded-lg border p-3 text-sm" onClick={()=>fetchItems()}>Could not refresh. Try again</button>}
+          {loadedView!==viewKey ? failedView===viewKey ? null : (
             section === "activity" || section === "logs" ? (
               <SkeletonRows rows={5} />
             ) : (
@@ -1310,22 +1314,17 @@ export function DriveWorkspace({ user, initialUsage, onLogout, onUserDeleted }: 
         </div>
       )}
 
-      <FilePreviewModal
+      <FilePreviewModal key={previewFile?.id??"closed"}
         file={previewFile}
         onClose={() => setPreviewFile(null)}
         onShare={(f) => setShareTarget({ type: "file", id: f.id, name: f.name })}
       />
 
-      <ShareModal target={shareTarget} onClose={() => setShareTarget(null)} />
+      <ShareModal key={shareTarget?.id??"closed"} target={shareTarget} onClose={() => setShareTarget(null)} />
 
       <FounderAiDrawer open={aiOpen} onClose={() => setAiOpen(false)}
         folderId={section==="my-drive" ? currentFolderId : null}
-        onPreview={async (id) => {
-          const result=await fetch("/api/assistant");
-          if(!result.ok)return;
-          const file=(await result.json()).files.find((f: DriveFile)=>f.id===id);
-          if(file){setAiOpen(false);setPreviewFile(file)}
-        }}
+        onPreview={file=>{setAiOpen(false);setPreviewFile(file)}}
         onShare={(file,hours)=>{setAiOpen(false);setShareTarget({type:"file",id:file.id,name:file.name,expiry:hours})}}
         onOrganize={()=>{setSection("my-drive");setSearchQuery("");if(section!=="my-drive")setCurrentFolderId(null);setAiOpen(false);setOrganizeRequest(n=>n+1)}}
         refresh={fetchItems}

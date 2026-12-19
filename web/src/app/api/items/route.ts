@@ -21,52 +21,52 @@ export async function GET(req: NextRequest) {
   const folderId = searchParams.get("folderId") || null;
   const q = (searchParams.get("q") ?? "").trim();
 
-  let folders: unknown[] = [];
-  let files: unknown[] = [];
-  let breadcrumbs: Array<{ id: string; name: string }> = [];
+  let folders: Promise<unknown[]> = Promise.resolve([]);
+  let files: Promise<unknown[]> = Promise.resolve([]);
+  let breadcrumbs: ReturnType<typeof getBreadcrumbs> = Promise.resolve([]);
 
   if (q) {
     const like = `%${q.toLowerCase()}%`;
-    folders = await db.queryAll(
+    folders = db.queryAll(
       `SELECT f.*, 'owner' as access_role FROM folders f
        WHERE f.owner_id = ? AND f.trashed_at IS NULL AND LOWER(f.name) LIKE ?
        ORDER BY LOWER(f.name) ASC`,
       [user.id, like]
     );
-    files = await db.queryAll(
+    files = db.queryAll(
       `SELECT f.*, 'owner' as access_role FROM files f
        WHERE f.owner_id = ? AND f.trashed_at IS NULL AND LOWER(f.name) LIKE ?
        ORDER BY f.updated_at DESC`,
       [user.id, like]
     );
   } else if (section === "starred") {
-    folders = await db.queryAll(
+    folders = db.queryAll(
       `SELECT *, 'owner' as access_role FROM folders
        WHERE owner_id = ? AND is_starred = 1 AND trashed_at IS NULL
        ORDER BY LOWER(name) ASC`,
       [user.id]
     );
-    files = await db.queryAll(
+    files = db.queryAll(
       `SELECT *, 'owner' as access_role FROM files
        WHERE owner_id = ? AND is_starred = 1 AND trashed_at IS NULL
        ORDER BY updated_at DESC`,
       [user.id]
     );
   } else if (section === "recent") {
-    files = await db.queryAll(
+    files = db.queryAll(
       `SELECT *, 'owner' as access_role FROM files
        WHERE owner_id = ? AND trashed_at IS NULL
        ORDER BY updated_at DESC LIMIT 50`,
       [user.id]
     );
   } else if (section === "trash") {
-    folders = await db.queryAll(
+    folders = db.queryAll(
       `SELECT *, 'owner' as access_role FROM folders
        WHERE owner_id = ? AND trashed_at IS NOT NULL
        ORDER BY trashed_at DESC`,
       [user.id]
     );
-    files = await db.queryAll(
+    files = db.queryAll(
       `SELECT *, 'owner' as access_role FROM files
        WHERE owner_id = ? AND trashed_at IS NOT NULL
        ORDER BY trashed_at DESC`,
@@ -78,21 +78,21 @@ export async function GET(req: NextRequest) {
       if (!access) {
         return NextResponse.json({ error: "Folder not found or access denied." }, { status: 403 });
       }
-      folders = await db.queryAll(
+      folders = db.queryAll(
         `SELECT *, ? as access_role FROM folders
          WHERE parent_id = ? AND trashed_at IS NULL
          ORDER BY LOWER(name) ASC`,
         [access, folderId]
       );
-      files = await db.queryAll(
+      files = db.queryAll(
         `SELECT *, ? as access_role FROM files
          WHERE folder_id = ? AND trashed_at IS NULL
          ORDER BY updated_at DESC`,
         [access, folderId]
       );
-      breadcrumbs = await getBreadcrumbs(user.id, folderId);
+      breadcrumbs = getBreadcrumbs(user.id, folderId);
     } else {
-      folders = await db.queryAll(
+      folders = db.queryAll(
         `SELECT f.*, s.permission as access_role, u.name as shared_by_name, u.email as shared_by_email
          FROM item_shares s
          JOIN folders f ON f.id = s.resource_id
@@ -101,7 +101,7 @@ export async function GET(req: NextRequest) {
          ORDER BY s.created_at DESC`,
         [user.id]
       );
-      files = await db.queryAll(
+      files = db.queryAll(
         `SELECT f.*, s.permission as access_role, u.name as shared_by_name, u.email as shared_by_email
          FROM item_shares s
          JOIN files f ON f.id = s.resource_id
@@ -117,27 +117,27 @@ export async function GET(req: NextRequest) {
       if (!access) {
         return NextResponse.json({ error: "Folder not found or access denied." }, { status: 403 });
       }
-      folders = await db.queryAll(
+      folders = db.queryAll(
         `SELECT *, ? as access_role FROM folders
          WHERE parent_id = ? AND trashed_at IS NULL
          ORDER BY LOWER(name) ASC`,
         [access, folderId]
       );
-      files = await db.queryAll(
+      files = db.queryAll(
         `SELECT *, ? as access_role FROM files
          WHERE folder_id = ? AND trashed_at IS NULL
          ORDER BY updated_at DESC`,
         [access, folderId]
       );
-      breadcrumbs = await getBreadcrumbs(user.id, folderId);
+      breadcrumbs = getBreadcrumbs(user.id, folderId);
     } else {
-      folders = await db.queryAll(
+      folders = db.queryAll(
         `SELECT *, 'owner' as access_role FROM folders
          WHERE owner_id = ? AND parent_id IS NULL AND trashed_at IS NULL
          ORDER BY LOWER(name) ASC`,
         [user.id]
       );
-      files = await db.queryAll(
+      files = db.queryAll(
         `SELECT *, 'owner' as access_role FROM files
          WHERE owner_id = ? AND folder_id IS NULL AND trashed_at IS NULL
          ORDER BY updated_at DESC`,
@@ -146,12 +146,11 @@ export async function GET(req: NextRequest) {
     }
   }
 
-  return NextResponse.json({
-    folders,
-    files,
-    breadcrumbs,
-    usage: await getUserStorageUsage(user.id),
-  });
+  const [folderRows,fileRows,trail,usage]=await Promise.all([
+    folders, files, breadcrumbs, getUserStorageUsage(user.id)
+  ]);
+  return NextResponse.json({folders:folderRows,files:fileRows,breadcrumbs:trail,usage},
+    {headers:{"Cache-Control":"private, no-store"}});
 }
 
 export async function POST(req: NextRequest) {

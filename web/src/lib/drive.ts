@@ -48,18 +48,15 @@ export async function getUserStorageUsage(
   userId: string
 ): Promise<{ usedBytes: number; quotaBytes: number; fileCount: number }> {
   const db = await getDb();
-  const usage = await db.queryOne<{ usedbytes?: number; usedBytes?: number; filecount?: number; fileCount?: number }>(
-    "SELECT COALESCE(SUM(size_bytes), 0) as usedbytes, COUNT(*) as filecount FROM files WHERE owner_id = ?",
-    [userId]
-  );
-  const user = await db.queryOne<{ storage_quota_bytes: number }>(
-    "SELECT storage_quota_bytes FROM users WHERE id = ?",
+  const row = await db.queryOne<{usedbytes:number;filecount:number;storage_quota_bytes:number}>(
+    `SELECT u.storage_quota_bytes, COALESCE(SUM(f.size_bytes),0) AS usedbytes, COUNT(f.id) AS filecount
+      FROM users u LEFT JOIN files f ON f.owner_id=u.id WHERE u.id=? GROUP BY u.id,u.storage_quota_bytes`,
     [userId]
   );
   return {
-    usedBytes: Number(usage?.usedbytes ?? usage?.usedBytes ?? 0),
-    quotaBytes: Number(user?.storage_quota_bytes ?? 5 * 1024 * 1024 * 1024),
-    fileCount: Number(usage?.filecount ?? usage?.fileCount ?? 0),
+    usedBytes: Number(row?.usedbytes ?? 0),
+    quotaBytes: Number(row?.storage_quota_bytes ?? 5 * 1024 * 1024 * 1024),
+    fileCount: Number(row?.filecount ?? 0),
   };
 }
 
@@ -137,20 +134,34 @@ export async function getBreadcrumbs(
 ): Promise<Array<{ id: string; name: string }>> {
   if (!folderId) return [];
   const db = await getDb();
-  const chain: Array<{ id: string; name: string }> = [];
-  let currentId: string | null = folderId;
-  const visited = new Set<string>();
-
-  while (currentId && !visited.has(currentId)) {
-    visited.add(currentId);
-    const folder: { id: string; name: string; parent_id: string | null } | undefined =
-      await db.queryOne("SELECT id, name, parent_id FROM folders WHERE id = ?", [currentId]);
-    if (!folder) break;
-    if (!(await getFolderAccess(userId, folder.id))) break;
-    chain.unshift({ id: folder.id, name: folder.name });
-    currentId = folder.parent_id;
+  // Load the path in one round trip. UNION also terminates malformed cycles.
+  const rows = await db.queryAll<{id:string;name:string;parent_id:string|null;granted:number}>(
+    `WITH RECURSIVE ancestors(id,name,parent_id,owner_id,trashed_at) AS (
+      SELECT id,name,parent_id,owner_id,trashed_at FROM folders WHERE id=?
+      UNION
+      SELECT p.id,p.name,p.parent_id,p.owner_id,p.trashed_at
+      FROM folders p JOIN ancestors a ON a.parent_id=p.id
+    )
+    SELECT a.id,a.name,a.parent_id,CASE WHEN a.owner_id=? OR
+      (a.trashed_at IS NULL AND EXISTS (
+        SELECT 1 FROM item_shares s WHERE s.resource_type='folder'
+        AND s.resource_id=a.id AND s.shared_with_user_id=?
+      )) THEN 1 ELSE 0 END AS granted FROM ancestors a`,
+    [folderId,userId,userId]
+  );
+  const byId=new Map(rows.map(row=>[row.id,row]));
+  const chain: Array<{id:string;name:string}>=[];
+  let cursor:string|null=folderId;
+  let visible=0;
+  while(cursor){
+    const row=byId.get(cursor);
+    if(!row)break;
+    byId.delete(cursor);
+    chain.push({id:row.id,name:row.name});
+    if(row.granted)visible=chain.length;
+    cursor=row.parent_id;
   }
-  return chain;
+  return chain.slice(0,visible).reverse();
 }
 
 export async function collectDescendantFolderIds(rootFolderId: string): Promise<string[]> {

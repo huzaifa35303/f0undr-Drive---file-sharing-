@@ -1,3 +1,4 @@
+import { checkHuman, checkLimit, finishKey, issueStep, keyError } from "@/lib/verification";
 import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
@@ -13,10 +14,8 @@ import { getUserStorageUsage, logSystemEvent } from "@/lib/drive";
 
 export async function GET(req: NextRequest) {
   const db = await getDb();
-  const countRow = await db.queryOne<{ count: number }>("SELECT COUNT(*) as count FROM users");
-  const hasUsers = Number(countRow?.count ?? 0) > 0;
-
   const user = await getRequestUser(req);
+  const hasUsers = !!user || !!(await db.queryOne("SELECT 1 FROM users LIMIT 1"));
   if (!user) {
     return NextResponse.json({ user: null, usage: null, hasUsers }, { status: 200 });
   }
@@ -26,8 +25,9 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
-    const body = (await req.json()) as {
-      action?: "login" | "register" | "logout";
+    const body = (await req.json().catch(()=>({}))) as {
+      action?: "login" | "register" | "logout" | "key";
+      key?: string; confirmKey?: string; ticket?: string; human?: unknown;
       email?: string;
       password?: string;
       name?: string;
@@ -50,15 +50,28 @@ export async function POST(req: NextRequest) {
       return res;
     }
 
-    const email = (body.email ?? "").trim().toLowerCase();
+    const db = await getDb();
+    let verifiedId: string | null = null;
+    if (body.action === "key") {
+      const result = await finishKey(body);
+      if ("error" in result) return NextResponse.json(result,{status:result.status});
+      verifiedId = result.id;
+    } else if (body.action !== "login" && body.action !== "register") {
+      return NextResponse.json({error:"Invalid sign-in request."},{status:400});
+    }
+    const email = typeof body.email==="string" ? body.email.trim().toLowerCase() : "";
     const password = body.password ?? "";
-    if (!email || !password) {
+    if (!verifiedId && (!email || typeof password!=="string" || !password || password.length>1024)) {
       return NextResponse.json({ error: "Email and password are required." }, { status: 400 });
     }
 
-    const db = await getDb();
-
+    if (!verifiedId) {
+      if (!await checkHuman(body.human,"auth")) return NextResponse.json({error:"Human check incorrect or expired. Try the new question."},{status:400});
+      if (!await checkLimit("password:"+email,15)) return NextResponse.json({error:"Too many attempts. Try again in 10 minutes."},{status:429});
+    }
     if (body.action === "register") {
+      const error=keyError(body.key,body.confirmKey,password);
+      if(error)return NextResponse.json({error},{status:400});
       const name = (body.name ?? "").trim();
       if (!name) {
         return NextResponse.json({ error: "Full name is required." }, { status: 400 });
@@ -94,9 +107,9 @@ export async function POST(req: NextRequest) {
       const marketingOptIn = body.marketingOptIn === true ? 1 : 0;
 
       await db.execute(
-        `INSERT INTO users (id, email, name, password_hash, role, storage_quota_bytes, age_confirmed, accepted_terms_at, marketing_opt_in, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`,
-        [userId, email, name, hashPassword(password), assignedRole, quota, now, marketingOptIn, now]
+        `INSERT INTO users (id, email, name, password_hash, account_key_hash, role, storage_quota_bytes, age_confirmed, accepted_terms_at, marketing_opt_in, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`,
+        [userId, email, name, hashPassword(password), hashPassword(body.key!), assignedRole, quota, now, marketingOptIn, now]
       );
 
       await logSystemEvent(userId, "account_created", `Registered ${assignedRole} account (${email})`);
@@ -117,6 +130,7 @@ export async function POST(req: NextRequest) {
       );
       res.cookies.set(SESSION_COOKIE_NAME, session.token, {
         httpOnly: true,
+        secure: req.nextUrl.protocol === "https:",
         sameSite: "lax",
         path: "/",
         expires: new Date(session.expiresAt),
@@ -130,18 +144,21 @@ export async function POST(req: NextRequest) {
       name: string;
       role: string;
       password_hash: string;
+      account_key_hash: string|null;
       storage_quota_bytes: number;
       marketing_opt_in: number;
       created_at: string;
     }>(
-      "SELECT id, email, name, role, password_hash, storage_quota_bytes, marketing_opt_in, created_at FROM users WHERE email = ?",
-      [email]
+      "SELECT id, email, name, role, password_hash, account_key_hash, storage_quota_bytes, marketing_opt_in, created_at FROM users WHERE " + (verifiedId ? "id = ?" : "email = ?"),
+      [verifiedId ?? email]
     );
 
-    if (!row || !verifyPassword(password, row.password_hash)) {
+    if (!row || (!verifiedId && !verifyPassword(password, row.password_hash))) {
       return NextResponse.json({ error: "Invalid email or password." }, { status: 401 });
     }
 
+    if (!verifiedId) return NextResponse.json(await issueStep(row),{status:202,headers:{"Cache-Control":"no-store"}});
+    await db.execute("DELETE FROM verification_limits WHERE id = ?",[crypto.createHash("sha256").update("password:"+row.email).digest("hex")]);
     await logSystemEvent(row.id, "login", "Signed in to f0undr Drive");
 
     const session = await createSession(row.id);
@@ -161,6 +178,7 @@ export async function POST(req: NextRequest) {
     });
     res.cookies.set(SESSION_COOKIE_NAME, session.token, {
       httpOnly: true,
+      secure: req.nextUrl.protocol === "https:",
       sameSite: "lax",
       path: "/",
       expires: new Date(session.expiresAt),

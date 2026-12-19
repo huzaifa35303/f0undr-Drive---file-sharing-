@@ -95,3 +95,5 @@ CREATE INDEX IF NOT EXISTS idx_files_owner_folder ON files(owner_id, folder_id);
 CREATE INDEX IF NOT EXISTS idx_share_links_token ON share_links(token);
 CREATE INDEX IF NOT EXISTS idx_item_shares_target ON item_shares(shared_with_user_id);
 CREATE INDEX IF NOT EXISTS idx_system_logs_user ON system_logs(user_id, created_at);
+
+ALTER TABLE users ADD COLUMN IF NOT EXISTS account_key_hash TEXT;

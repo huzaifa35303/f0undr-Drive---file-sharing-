@@ -173,6 +173,8 @@ export function AdminDashboard({ currentUser }: { currentUser: DriveUser }) {
         setFiles(d.files ?? []);
         setShareLinks(d.shareLinks ?? []);
       }
+    } catch {
+      showToast("Could not refresh dashboard. Please retry.");
     } finally {
       setLoading(false);
     }
@@ -202,6 +204,8 @@ export function AdminDashboard({ currentUser }: { currentUser: DriveUser }) {
         const data = await res.json();
         setInspectedUser(data);
       }
+    } catch {
+      showToast("Could not load account details.");
     } finally {
       setLoadingInspector(false);
     }
@@ -439,6 +443,7 @@ export function AdminDashboard({ currentUser }: { currentUser: DriveUser }) {
           </div>
         </div>
 
+        {loading && overview && <div role="status" aria-label="Refreshing dashboard" className="fd-loading-line"/>}
         {loading && !overview ? (
           <SkeletonRows rows={5} />
         ) : tab === "users" ? (

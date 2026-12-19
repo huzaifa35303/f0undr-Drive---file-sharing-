@@ -3,14 +3,16 @@
 import React, { useEffect, useState } from "react";
 import { Download, FileText, Share2, X } from "lucide-react";
 import { DriveFile, formatBytes, isTextMime } from "@/lib/format";
-import { TextPreviewSkeleton } from "./LoadingUI";
+import { TextPreviewSkeleton, InlineSpinner } from "./LoadingUI";
+
+export type PreviewFile = Pick<DriveFile,"id"|"name"|"mime_type"|"size_bytes">;
 
 interface FilePreviewModalProps {
-  file: DriveFile | null;
+  file: PreviewFile | null;
   shareToken?: string;
   sharePassword?: string;
   onClose: () => void;
-  onShare?: (file: DriveFile) => void;
+  onShare?: (file: PreviewFile) => void;
 }
 
 export function FilePreviewModal({
@@ -21,7 +23,9 @@ export function FilePreviewModal({
   onShare,
 }: FilePreviewModalProps) {
   const [textContent, setTextContent] = useState<string | null>(null);
-  const [loadingText, setLoadingText] = useState(false);
+  const [loadingText, setLoadingText] = useState(true);
+  const [ready,setReady]=useState("");
+  const [failed,setFailed]=useState("");
 
   const query = new URLSearchParams();
   if (shareToken) query.set("shareToken", shareToken);
@@ -52,11 +56,13 @@ export function FilePreviewModal({
       return;
     }
     setLoadingText(true);
-    fetch(contentUrl)
+    const controller=new AbortController();
+    fetch(contentUrl,{signal:controller.signal})
       .then((r) => (r.ok ? r.text() : Promise.reject(new Error("Failed"))))
-      .then((txt) => setTextContent(txt))
-      .catch(() => setTextContent("Unable to load text preview."))
-      .finally(() => setLoadingText(false));
+      .then((txt) => {if(!controller.signal.aborted)setTextContent(txt)})
+      .catch(() => {if(!controller.signal.aborted)setTextContent("Unable to load text preview.")})
+      .finally(() => {if(!controller.signal.aborted)setLoadingText(false)});
+    return ()=>controller.abort();
   }, [file, contentUrl]);
 
   if (!file) return null;
@@ -66,6 +72,9 @@ export function FilePreviewModal({
   const isAudio = file.mime_type.startsWith("audio/");
   const isPdf = file.mime_type === "application/pdf";
   const isText = isTextMime(file.mime_type, file.name);
+  const waiting = (isImage||isVideo||isAudio||isPdf)&&ready!==contentUrl;
+  const loaded=()=>setReady(contentUrl);
+  const failedLoad=()=>setFailed(contentUrl);
 
   return (
     <div
@@ -116,41 +125,47 @@ export function FilePreviewModal({
       </div>
 
       <div className="flex-1 overflow-auto p-4 sm:p-8 flex items-center justify-center">
+        {waiting&&<div className="absolute flex items-center gap-2 text-white pointer-events-none" role="status">
+          {failed===contentUrl?"Preview unavailable. Try downloading the file.":<><InlineSpinner/> Loading preview…</>}
+        </div>}
         {isImage && (
-          <img
+          <img onLoad={loaded} onError={failedLoad} decoding="async"
+            style={{opacity:waiting?0:1}}
             src={contentUrl}
             alt={file.name}
             onClick={(e) => e.stopPropagation()}
-            className="max-w-full max-h-[82vh] rounded-lg shadow-2xl object-contain bg-white"
+            className="fd-media max-w-full max-h-[82vh] rounded-lg shadow-2xl object-contain bg-white"
           />
         )}
 
         {isVideo && (
-          <video
+          <video onLoadedData={loaded} onError={failedLoad}
+            style={{opacity:waiting?0:1}}
             src={contentUrl}
             controls
             autoPlay
             onClick={(e) => e.stopPropagation()}
-            className="max-w-full max-h-[82vh] rounded-lg shadow-2xl bg-black"
+            className="fd-media max-w-full max-h-[82vh] rounded-lg shadow-2xl bg-black"
           />
         )}
 
         {isAudio && (
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-lg bg-[var(--surface)] rounded-2xl p-6 shadow-xl"
+            style={{opacity:waiting?0:1}} className="fd-media w-full max-w-lg bg-[var(--surface)] rounded-2xl p-6 shadow-xl"
           >
             <div className="text-sm font-medium text-[var(--ink)] mb-4 truncate">{file.name}</div>
-            <audio src={contentUrl} controls className="w-full" />
+            <audio onLoadedMetadata={loaded} onError={failedLoad} src={contentUrl} controls className="w-full" />
           </div>
         )}
 
         {isPdf && (
-          <iframe
+          <iframe onLoad={loaded} onError={failedLoad}
+            style={{opacity:waiting?0:1}}
             src={contentUrl}
             title={file.name}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-5xl h-[82vh] rounded-lg bg-white shadow-2xl"
+            className="fd-media w-full max-w-5xl h-[82vh] rounded-lg bg-white shadow-2xl"
           />
         )}
 

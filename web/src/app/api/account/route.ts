@@ -1,3 +1,4 @@
+import {checkHuman} from "@/lib/verification";
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { getRequestUser, SESSION_COOKIE_NAME } from "@/lib/auth";
@@ -34,6 +35,8 @@ export async function DELETE(req: NextRequest) {
   const user = await getRequestUser(req);
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
+  const proof=await req.json().catch(()=>null);
+  if(!await checkHuman(proof?.human,"account-delete"))return NextResponse.json({error:"Human check failed. Try again."},{status:400});
   const db = await getDb();
   const files = await db.queryAll<{ storage_key: string }>(
     "SELECT storage_key FROM files WHERE owner_id = ?",

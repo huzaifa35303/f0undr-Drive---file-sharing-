@@ -12,10 +12,24 @@ $origin = $Server.GetLeftPart([System.UriPartial]::Authority)
 $local = Get-Item -LiteralPath $LocalFolder
 if (!$local.PSIsContainer -or $local.Parent -eq $null) { throw 'Choose a dedicated local folder.' }
 $credential = Get-Credential -Message "Sign in to f0undr Drive at $origin with your email and password"
-$login = @{ action='login'; email=$credential.UserName; password=$credential.GetNetworkCredential().Password } | ConvertTo-Json
-$session = Invoke-RestMethod -Method Post -Uri "$origin/api/auth" -ContentType 'application/json' -Body $login -MaximumRedirection 0
+$question = Invoke-RestMethod -Uri "$origin/api/auth/challenge?purpose=auth" -MaximumRedirection 0
+$answer = Read-Host "Verify you are human. What is $($question.question)?"
+$login = @{ human=@{id=$question.id;answer=$answer}; action='login'; email=$credential.UserName; password=$credential.GetNetworkCredential().Password } | ConvertTo-Json
+$step = Invoke-RestMethod -Method Post -Uri "$origin/api/auth" -ContentType 'application/json' -Body $login -MaximumRedirection 0
 $login = $null
 $credential = $null
+if (!$step.ticket) { throw 'The server did not request a key. Update the Drive server.' }
+$prompt = if ($step.setup) { 'Create a separate account key (12-128 characters). Save it securely' } else { 'Enter your account key' }
+$keyInput = Read-Host $prompt -AsSecureString
+$keyBody = @{ action='key'; ticket=$step.ticket; key=[System.Net.NetworkCredential]::new('', $keyInput).Password }
+if ($step.setup) {
+  $repeat = Read-Host 'Confirm the account key' -AsSecureString
+  $keyBody.confirmKey = [System.Net.NetworkCredential]::new('', $repeat).Password
+}
+try {
+  $session = Invoke-RestMethod -Method Post -Uri "$origin/api/auth" -ContentType 'application/json; charset=utf-8' -Body ($keyBody | ConvertTo-Json) -MaximumRedirection 0
+} finally { $keyBody.Clear(); $keyInput.Dispose(); if ($step.setup) { $repeat.Dispose() } }
+if (!$session.token) { throw 'Key verification failed.' }
 $headers = @{ Authorization = "Bearer " + $session.token }
 $previous = @($env:DRIVE_TOKEN,$env:DRIVE_FOLDER_ID,$env:DRIVE_URL)
 try {

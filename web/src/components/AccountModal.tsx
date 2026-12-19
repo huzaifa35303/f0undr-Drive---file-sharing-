@@ -1,5 +1,6 @@
 "use client";
 
+import { HumanCheck, type Proof } from "./HumanCheck";
 import React, { useEffect, useState } from "react";
 import { MailCheck, Trash2, X } from "lucide-react";
 import { DriveUser } from "@/lib/format";
@@ -13,6 +14,8 @@ interface AccountModalProps {
 
 export function AccountModal({ open, user, onClose, onDeleted }: AccountModalProps) {
   const [optIn, setOptIn] = useState(Boolean(user.marketingOptIn));
+  const [human,setHuman]=useState<Proof|null>(null);
+  const [revision,setRevision]=useState(0);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
@@ -50,11 +53,12 @@ export function AccountModal({ open, user, onClose, onDeleted }: AccountModalPro
 
   async function handleDeleteAccount() {
     setSaving(true);
-    const res = await fetch("/api/account", { method: "DELETE" });
-    setSaving(false);
-    if (res.ok) {
-      onDeleted();
-    }
+    try {
+      const res=await fetch("/api/account",{method:"DELETE",headers:{"Content-Type":"application/json"},body:JSON.stringify({human})});
+      if(res.ok){onDeleted();return}
+      setStatus((await res.json()).error||"Could not delete account.");
+    } catch {setStatus("Connection interrupted. Check account status.")}
+    finally {setSaving(false);setHuman(null);setRevision(n=>n+1)}
   }
 
   return (
@@ -67,7 +71,7 @@ export function AccountModal({ open, user, onClose, onDeleted }: AccountModalPro
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md bg-[var(--surface)] border border-[var(--line)] rounded-2xl p-6 shadow-xl space-y-5"
+        className="w-full max-w-md max-h-[90dvh] overflow-y-auto bg-[var(--surface)] border border-[var(--line)] rounded-2xl p-6 shadow-xl space-y-5"
       >
         <div className="flex items-center justify-between">
           <div>
@@ -118,6 +122,7 @@ export function AccountModal({ open, user, onClose, onDeleted }: AccountModalPro
           <p className="text-xs text-[var(--ink-muted)]">
             Permanently erases your profile, folders, stored files, share links, and logs. This cannot be undone.
           </p>
+          {confirmDelete&&<HumanCheck key={revision} purpose="account-delete" onChange={setHuman}/>}
           {!confirmDelete ? (
             <button
               type="button"
@@ -130,7 +135,7 @@ export function AccountModal({ open, user, onClose, onDeleted }: AccountModalPro
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                disabled={saving}
+                disabled={saving||!human}
                 onClick={handleDeleteAccount}
                 className="px-3 py-1.5 rounded-lg bg-[var(--danger)] text-white text-xs font-medium"
               >
