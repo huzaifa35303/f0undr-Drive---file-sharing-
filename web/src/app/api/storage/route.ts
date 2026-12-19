@@ -33,11 +33,19 @@ async function storage(req: NextRequest) {
   }
 
   const reason = typeof body?.reason === "string" ? body.reason.trim() : "";
-  const gb = review ? previous?.gb : body?.gb;
+  const assign = review && body.action === "assign";
+  const gb = review && !assign ? previous?.gb : body?.gb;
   let quota = Number(row.storage_quota_bytes);
   let choice;
   const now = new Date().toISOString();
-  if (review) {
+  if (assign) {
+    if (!Number.isSafeInteger(gb) || gb < 1 || !Number.isSafeInteger(gb * GB)) return fail("Enter a positive whole number of GB.");
+    if (previous?.status === "pending") return fail("Review the pending storage request first.",409);
+    if (body.previousId !== (previous?.id ?? null) || body.previousBytes !== quota)
+      return fail("Quota changed. Refresh the dashboard.",409);
+    quota = gb * GB;
+    choice = {id:crypto.randomUUID(),gb,status:"active",reason:"",adminReason:reason,reviewedBy:user.id,requestedAt:now,reviewedAt:now};
+  } else if (review) {
     if (previous?.status !== "pending" || previous.id !== body.requestId)
       return fail("This request has changed. Refresh the dashboard.", 409);
     if (!["approved", "rejected"].includes(body.status)) return fail("Choose approve or reject.");
@@ -58,10 +66,11 @@ async function storage(req: NextRequest) {
      AND (SELECT COALESCE(SUM(size_bytes), 0) FROM files WHERE owner_id = ?) <= ?
      RETURNING id`,
     [JSON.stringify(choice), quota, id, row.storage_choice ?? "", id,
-      review && body.status === "rejected" ? Number.MAX_SAFE_INTEGER : gb * GB]);
+      review && !assign && body.status === "rejected" ? Number.MAX_SAFE_INTEGER : gb * GB]);
   if (!updated) return fail("Check that your files fit this plan, including Trash, then refresh and try again.", 409);
   if(previous)await db.execute("INSERT INTO storage_history (id,user_id,payload,created_at) VALUES (?,?,?,?)",[crypto.randomUUID(),id,row.storage_choice,now]);
   await logSystemEvent(id,"storage","Storage · "+gb+" GB "+choice.status+(review?" · "+reason:""));
+  if(assign)await logSystemEvent(user.id,"admin_quota","Assigned "+gb+" GB to "+id);
   return result(choice);
 }
 

@@ -132,7 +132,7 @@ interface InspectedUserDetails {
   }>;
 }
 
-type AdminTab = "users" | "files" | "links" | "logs";
+type AdminTab = "security" | "requests" | "users" | "files" | "links" | "logs";
 type InspectorTab = "files" | "links" | "activity" | "logs";
 
 export function AdminDashboard({ currentUser }: { currentUser: DriveUser }) {
@@ -337,27 +337,7 @@ export function AdminDashboard({ currentUser }: { currentUser: DriveUser }) {
       </header>
 
       <main className="max-w-7xl mx-auto p-4 sm:p-8 space-y-6">
-        <section className="rounded-xl border border-[var(--line)] bg-[var(--surface)] p-5 space-y-4">
-          <h2 className="font-semibold">Account security</h2>
-          {users.length>0&&users.filter(u=>u.role==="admin"&&u.access_state==="active").length<2&&<p className="text-sm text-[var(--warning)]">Only one active administrator. Add a second trusted admin who can review your account if you get locked out.</p>}
-          <p className="text-sm">{users.filter(u=>u.access_state==="review").length} under review · {users.filter(u=>u.access_state==="blocked").length} blocked · {users.filter(u=>u.appeal).length} appeals</p>
-          <details><summary className="cursor-pointer text-sm">Recent security activity</summary>
-            {overview?.securityEvents?.map(e=><p key={e.id} className="break-words py-2 text-xs border-b border-[var(--line)]">{new Date(e.created_at).toLocaleString()} · {e.email} · {e.message}</p>)}
-          </details>
-          {users.map(u=>u.access_state!=="active"&&<article className="space-y-2 border-t border-[var(--line)] pt-4 break-words" key={u.id+":"+u.epoch}>
-            <strong>{u.email} · {u.access_state}</strong>
-            <p>{u.appeal||"No appeal submitted"}</p>
-            <ReviewForm target={u} done={loadAll}/>
-          </article>)}
-        </section>
-        <section className="rounded-xl border border-[var(--line)] bg-[var(--surface)] p-5 space-y-4">
-          <h2 className="font-semibold">Storage requests · {users.filter(u=>u.choice?.status==="pending").length}</h2>
-          {users.map(u=>u.choice?.status==="pending" && <article key={u.choice.id} className="border-t border-[var(--line)] pt-4 space-y-2 text-sm break-words">
-            <strong>{u.email} · {formatBytes(Number(u.storage_quota_bytes))} → {u.choice.gb} GB</strong>
-            <p>{u.choice.reason}</p>
-            {u.id===currentUser.id ? <p>Another admin must review your request.</p> : <ReviewStorage userId={u.id} choice={u.choice} reload={loadAll}/>}
-          </article>)}
-        </section>
+
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <div className="bg-[var(--surface)] border border-[var(--line)] rounded-xl p-4">
             <div className="flex items-center justify-between text-xs text-[var(--ink-muted)]">
@@ -424,18 +404,20 @@ export function AdminDashboard({ currentUser }: { currentUser: DriveUser }) {
           </div>
         )}
 
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap gap-1.5 bg-[var(--surface)] p-1 rounded-xl border border-[var(--line)]">
             {[
               { id: "users" as const, label: `Users (${users.length})` },
               { id: "files" as const, label: `Files (${files.length})` },
               { id: "links" as const, label: `Share Links (${shareLinks.length})` },
               { id: "logs" as const, label: "System Activity" },
+              { id: "security" as const, label: "Account security ("+users.filter(u=>u.access_state==="review"||u.appeal).length+")" },
+              { id: "requests" as const, label: "Storage requests ("+users.filter(u=>u.choice?.status==="pending").length+")" },
             ].map((item) => (
               <button
                 key={item.id}
                 type="button"
-                onClick={() => setTab(item.id)}
+                aria-pressed={tab===item.id} onClick={() => setTab(item.id)}
                 className={`px-3.5 py-1.5 rounded-lg text-xs font-medium transition-colors ${
                   tab === item.id
                     ? "bg-[var(--accent)] text-white"
@@ -473,6 +455,30 @@ export function AdminDashboard({ currentUser }: { currentUser: DriveUser }) {
         {loading && overview && <div role="status" aria-label="Refreshing dashboard" className="fd-loading-line"/>}
         {loading && !overview ? (
           tab==="users"?<ProfileSkeleton/>:<SkeletonRows rows={5} />
+        ) : tab==="security" ? (
+        <section className="rounded-xl border border-[var(--line)] bg-[var(--surface)] p-5 space-y-4">
+          <h2 className="font-semibold">Account security</h2>
+          {users.length>0&&users.filter(u=>u.role==="admin"&&u.access_state==="active").length<2&&<p className="text-sm text-[var(--warning)]">Only one active administrator. Add a second trusted admin who can review your account if you get locked out.</p>}
+          <p className="text-sm">{users.filter(u=>u.access_state==="review").length} under review · {users.filter(u=>u.access_state==="blocked").length} blocked · {users.filter(u=>u.appeal).length} appeals</p>
+          <details><summary className="cursor-pointer text-sm">Recent security activity</summary>
+            {overview?.securityEvents?.map(e=><p key={e.id} className="break-words py-2 text-xs border-b border-[var(--line)]">{new Date(e.created_at).toLocaleString()} · {e.email} · {e.message}</p>)}
+          </details>
+          {users.map(u=>u.access_state!=="active"&&<article className="space-y-2 border-t border-[var(--line)] pt-4 break-words" key={u.id+":"+u.epoch}>
+            <strong>{u.email} · {u.access_state}</strong>
+            <p>{u.appeal||"No appeal submitted"}</p>
+            <ReviewForm target={u} done={loadAll}/>
+          </article>)}
+        </section>
+        ) : tab==="requests" ? (
+        <section className="rounded-xl border border-[var(--line)] bg-[var(--surface)] p-5 space-y-4">
+          <h2 className="font-semibold">Storage requests</h2>
+          {!users.some(u=>u.choice?.status==="pending")&&<p className="text-sm text-[var(--ink-muted)]">No pending storage requests.</p>}
+          {users.map(u=>u.choice?.status==="pending" && <article key={u.choice.id} className="border-t border-[var(--line)] pt-4 space-y-2 text-sm break-words">
+            <strong>{u.email} · {formatBytes(Number(u.storage_quota_bytes))} → {u.choice.gb} GB</strong>
+            <p>{u.choice.reason}</p>
+            {u.id===currentUser.id ? <p>Another admin must review your request.</p> : <ReviewStorage userId={u.id} choice={u.choice} reload={loadAll}/>}
+          </article>)}
+        </section>
         ) : tab === "users" ? (
           <div className="space-y-2">
             <p className="text-xs text-[var(--ink-muted)]">
@@ -524,7 +530,10 @@ export function AdminDashboard({ currentUser }: { currentUser: DriveUser }) {
                           {formatBytes(u.used_bytes)} · {u.file_count} files · {u.folder_count} folders
                         </td>
                         <td className="py-3 px-4">
-                          {quotaGb} GB
+                          {u.id===currentUser.id ? <span title="Another admin can change your quota">{quotaGb} GB</span> :
+                            u.choice?.status==="pending" ? <button className="underline whitespace-nowrap" onClick={()=>setTab("requests")}>{quotaGb} GB · Review</button> :
+                            <QuotaEditor key={u.choice?.id??u.id} user={u} current={quotaGb} refresh={loadAll}/>}
+
                         </td>
                         <td className="py-3 px-4 text-right space-x-2">
                           <button
@@ -984,4 +993,48 @@ export function AdminDashboard({ currentUser }: { currentUser: DriveUser }) {
       )}
     </div>
   );
+}
+
+function QuotaEditor({user,current,refresh}:{user:AdminUserRow;current:number;refresh:()=>void}){
+  const [open,setOpen]=useState(false);
+  const [amount,setAmount]=useState(String(current));
+  const [reason,setReason]=useState("");
+  const [error,setError]=useState("");
+  const [busy,setBusy]=useState(false);
+  const gb=Number(amount);
+  const minimum=Math.max(1,Math.ceil(Number(user.used_bytes)/1024**3));
+  async function save(e:React.FormEvent){
+    e.preventDefault();
+    setBusy(true);
+    try{
+      const res=await fetch("/api/storage",{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({
+        action:"assign",userId:user.id,gb,reason,previousId:user.choice?.id??null,previousBytes:Number(user.storage_quota_bytes)
+      })});
+      if(!res.ok){setError((await res.json()).error);return;}
+      setOpen(false);
+      refresh();
+    }catch{setError("Could not confirm the new quota. Refresh and try again.");}
+    finally{setBusy(false);}
+  }
+  return <>
+    <button type="button" aria-label={"Edit quota for "+user.email} onClick={()=>{setAmount(String(current));setReason("");setError("");setOpen(true)}} className="rounded-lg border border-[var(--line)] px-3 py-1.5 whitespace-nowrap hover:bg-[var(--surface-muted)]">{current} GB ▾</button>
+    {open&&<dialog ref={el=>{if(el&&!el.open)el.showModal()}} onCancel={e=>{e.preventDefault();if(!busy)setOpen(false)}} aria-label="Edit storage quota" className="m-auto rounded-2xl w-[min(92vw,440px)] bg-[var(--surface)] text-[var(--ink)] p-6 backdrop:bg-black/40 text-left whitespace-normal">
+      <form onSubmit={save} className="space-y-4 text-sm">
+        <h2 className="font-semibold text-lg">Edit storage quota</h2>
+        <p className="break-all">{user.email}</p>
+        <p>{formatBytes(Number(user.used_bytes))} used of {current} GB</p>
+        <div className="flex flex-wrap gap-2">{[1,5,25,100,500].map(n=><button key={n} type="button" aria-pressed={gb===n} disabled={busy||n<minimum} onClick={()=>setAmount(String(n))} className="rounded-lg border border-[var(--line)] px-2 py-2 aria-pressed:bg-[var(--accent-soft)] disabled:opacity-40">{n} GB</button>)}</div>
+        <label className="block">Custom storage (GB)
+          <input required type="number" min={minimum} step={1} max={8388607} value={amount} onChange={e=>setAmount(e.target.value)} className="block w-full rounded-lg border border-[var(--line)] p-2 mt-1 bg-[var(--bg)]"/>
+        </label>
+        <label className="block">Reason shown to the user
+          <textarea required maxLength={1000} value={reason} onChange={e=>setReason(e.target.value)} className="block w-full rounded-lg border border-[var(--line)] p-2 mt-1 bg-[var(--bg)]"/>
+        </label>
+        {error&&<p role="alert" className="text-[var(--danger)]">{error}</p>}
+        <div className="flex justify-end gap-4"><button type="button" disabled={busy} onClick={()=>setOpen(false)}>Cancel</button>
+          <button disabled={busy||!reason.trim()||gb===current||gb<minimum||!Number.isInteger(gb)} className="rounded-lg px-3 py-2 bg-[var(--accent)] text-[var(--on-accent)] disabled:opacity-50">{busy?"Saving…":"Save quota"}</button>
+        </div>
+      </form>
+    </dialog>}
+  </>;
 }
