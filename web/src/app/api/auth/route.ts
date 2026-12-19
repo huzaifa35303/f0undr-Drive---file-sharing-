@@ -1,3 +1,4 @@
+import { identity, identityCookie } from "@/lib/f0undr";
 import { checkHuman, checkLimit, finishKey, issueStep, keyError } from "@/lib/verification";
 import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
@@ -26,6 +27,7 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   try {
     const body = (await req.json().catch(()=>({}))) as {
+      federated?: boolean;
       action?: "login" | "register" | "logout" | "key";
       key?: string; confirmKey?: string; ticket?: string; human?: unknown;
       email?: string;
@@ -47,6 +49,7 @@ export async function POST(req: NextRequest) {
       if (token) await deleteSessionByToken(token);
       const res = NextResponse.json({ ok: true });
       res.cookies.delete(SESSION_COOKIE_NAME);
+      res.cookies.delete(identityCookie);
       return res;
     }
 
@@ -61,8 +64,11 @@ export async function POST(req: NextRequest) {
     } else if (body.action !== "login" && body.action !== "register") {
       return NextResponse.json({error:"Invalid sign-in request."},{status:400});
     }
-    const email = typeof body.email==="string" ? body.email.trim().toLowerCase() : "";
-    const password = body.password ?? "";
+    const federated = body.federated === true && !verifiedId;
+    const account = federated ? await identity(req) : null;
+    if (federated && !account) return NextResponse.json({error:"Verify your f0undr email and start sign-in again."},{status:401});
+    const email = account ? account.email : typeof body.email==="string" ? body.email.trim().toLowerCase() : "";
+    const password = account ? crypto.randomBytes(48).toString("hex") : body.password ?? "";
     if (!verifiedId && (!email || typeof password!=="string" || !password || password.length>1024)) {
       return NextResponse.json({ error: "Email and password are required." }, { status: 400 });
     }
@@ -101,6 +107,7 @@ export async function POST(req: NextRequest) {
 
       const countRow = await db.queryOne<{ count: number }>("SELECT COUNT(*) as count FROM users");
       const userCount = Number(countRow?.count ?? 0);
+      if (account && !userCount) return NextResponse.json({error:"Set up the Drive administrator first."},{status:409});
       const assignedRole = userCount === 0 ? "admin" : "user";
 
       const userId = crypto.randomUUID();
@@ -109,9 +116,9 @@ export async function POST(req: NextRequest) {
       const marketingOptIn = body.marketingOptIn === true ? 1 : 0;
 
       await db.execute(
-        `INSERT INTO users (id, email, name, password_hash, account_key_hash, key_changed, role, storage_quota_bytes, age_confirmed, accepted_terms_at, marketing_opt_in, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`,
-        [userId, email, name, hashPassword(password), hashPassword(body.key!), Date.now(), assignedRole, quota, now, marketingOptIn, now]
+        `INSERT INTO users (foundr_subject, id, email, name, password_hash, account_key_hash, key_changed, role, storage_quota_bytes, age_confirmed, accepted_terms_at, marketing_opt_in, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`,
+        [account?.sub ?? null, userId, email, name, hashPassword(password), hashPassword(body.key!), Date.now(), assignedRole, quota, now, marketingOptIn, now]
       );
 
       await logSystemEvent(userId, "account_created", `Registered ${assignedRole} account (${email})`);
@@ -131,7 +138,8 @@ export async function POST(req: NextRequest) {
         { user, token: session.token, usage: await getUserStorageUsage(userId) },
         { status: 201 }
       );
-      res.cookies.set(SESSION_COOKIE_NAME, session.token, {
+      res.cookies.delete(identityCookie);
+    res.cookies.set(SESSION_COOKIE_NAME, session.token, {
         httpOnly: true,
         secure: req.nextUrl.protocol === "https:",
         sameSite: "lax",
@@ -154,11 +162,12 @@ export async function POST(req: NextRequest) {
       marketing_opt_in: number;
       created_at: string;
     }>(
-      "SELECT id, email, name, role, password_hash, account_key_hash, epoch, access_state, decision, storage_choice, storage_quota_bytes, marketing_opt_in, created_at FROM users WHERE " + (verifiedId ? "id = ?" : "email = ?"),
-      [verifiedId ?? email]
+      "SELECT id, email, name, role, password_hash, account_key_hash, epoch, access_state, decision, storage_choice, storage_quota_bytes, marketing_opt_in, created_at FROM users WHERE " + (verifiedId ? "id = ?" : account ? "foundr_subject = ?" : "email = ?"),
+      [verifiedId ?? account?.sub ?? email]
     );
 
-    if (!row || (!verifiedId && !verifyPassword(password, row.password_hash))) {
+    if (account && !row) return NextResponse.json({error:"No linked Drive account. Sign up with f0undr or use your existing Drive password."},{status:409});
+    if (!row || (!verifiedId && !account && !verifyPassword(password, row.password_hash))) {
       return NextResponse.json({ error: "Invalid email or password." }, { status: 401 });
     }
 
@@ -187,6 +196,7 @@ export async function POST(req: NextRequest) {
       token: session.token,
       usage: await getUserStorageUsage(row.id),
     });
+    res.cookies.delete(identityCookie);
     res.cookies.set(SESSION_COOKIE_NAME, session.token, {
       httpOnly: true,
       secure: req.nextUrl.protocol === "https:",

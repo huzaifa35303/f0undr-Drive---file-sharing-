@@ -1,0 +1,33 @@
+import { createHmac, timingSafeEqual } from "node:crypto";
+import { NextRequest } from "next/server";
+
+export const issuer = process.env.FOUNDR_ISSUER?.replace(/\/$/, "");
+export const clientId = process.env.FOUNDR_CLIENT_ID;
+export const identityCookie = "drive_identity";
+
+function signature(value: string) {
+  return createHmac("sha256", process.env.DRIVE_FLOW_SECRET!).update(value).digest("base64url");
+}
+
+export function sealIdentity(token: string) {
+  const value = (Date.now() + 300000) + ":" + token;
+  return signature(value) + ":" + value;
+}
+
+export async function identity(req: NextRequest) {
+  const cookie = req.cookies.get(identityCookie)?.value;
+  if (!cookie || !process.env.DRIVE_FLOW_SECRET) return null;
+  const [mac, expiry, token] = cookie.split(":");
+  if (!Number.isFinite(Number(expiry)) || Number(expiry) < Date.now()) return null;
+  const expected = Buffer.from(signature(expiry + ":" + token));
+  if (Buffer.byteLength(mac) !== expected.length || !timingSafeEqual(Buffer.from(mac), expected)) return null;
+  if (!issuer || !clientId || !token) return null;
+  const response = await fetch(issuer + "/oauth/userinfo", {
+    headers: { Authorization: "Bearer " + token },
+    cache: "no-store", redirect: "error", signal: AbortSignal.timeout(10000)
+  });
+  if (!response.ok) return null;
+  const user = await response.json();
+  if (typeof user.sub !== "string" || !user.sub || typeof user.email !== "string" || !user.email || user.email_verified !== true) return null;
+  return { sub: user.sub, email: user.email.trim().toLowerCase() as string };
+}

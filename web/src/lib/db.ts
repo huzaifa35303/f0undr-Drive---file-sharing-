@@ -233,6 +233,8 @@ function getSqliteClient(): DbClient {
     }
     const userColumns = db.prepare("PRAGMA table_info(users)").all() as Array<{ name: string }>;
     const colNames = new Set(userColumns.map((c) => c.name));
+    if (!colNames.has("foundr_subject")) db.exec("ALTER TABLE users ADD COLUMN foundr_subject TEXT");
+    db.exec("CREATE UNIQUE INDEX IF NOT EXISTS users_foundr_subject ON users(foundr_subject)");
     if (!colNames.has("account_key_hash")) db.exec("ALTER TABLE users ADD COLUMN account_key_hash TEXT");
     if (!colNames.has("storage_choice")) db.exec("ALTER TABLE users ADD COLUMN storage_choice TEXT");
     if (!colNames.has("role")) db.exec("ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'user'");
@@ -279,18 +281,21 @@ async function getPgClient(): Promise<DbClient> {
   const pool = globalForDb.__f0undrDrivePgPool;
   if (!globalForDb.__f0undrDrivePgReady) {
     globalForDb.__f0undrDrivePgReady = (async () => {
-      for (const stmt of SCHEMA_STATEMENTS) {
-        await pool.query(stmt);
-      }
-      await pool.query("ALTER TABLE users ADD COLUMN IF NOT EXISTS account_key_hash TEXT");
-      await pool.query("ALTER TABLE users ADD COLUMN IF NOT EXISTS storage_choice TEXT");
-      for (const {table,name,type} of migrations)
-        await pool.query("ALTER TABLE "+table+" ADD COLUMN IF NOT EXISTS "+name+" "+type);
-      await pool.query("UPDATE users SET key_changed=$1 WHERE account_key_hash IS NOT NULL AND key_changed IS NULL",[Date.now()]);
-      for (const [name, type] of Object.entries(linkColumns)) {
-        await pool.query('ALTER TABLE share_links ADD COLUMN IF NOT EXISTS ' + name + ' ' + type);
-      }
-    })();
+      const setup = [
+        ...SCHEMA_STATEMENTS,
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS foundr_subject TEXT",
+        "CREATE UNIQUE INDEX IF NOT EXISTS users_foundr_subject ON users(foundr_subject)",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS account_key_hash TEXT",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS storage_choice TEXT",
+        ...migrations.map(({table,name,type}) => "ALTER TABLE "+table+" ADD COLUMN IF NOT EXISTS "+name+" "+type),
+        ...Object.entries(linkColumns).map(([name,type]) => "ALTER TABLE share_links ADD COLUMN IF NOT EXISTS "+name+" "+type),
+        "UPDATE users SET key_changed=CAST(EXTRACT(EPOCH FROM CURRENT_TIMESTAMP)*1000 AS BIGINT) WHERE account_key_hash IS NOT NULL AND key_changed IS NULL"
+      ];
+      await pool.query(setup.join(";\n"));
+    })().catch(error => {
+      globalForDb.__f0undrDrivePgReady = undefined;
+      throw error;
+    });
   }
   await globalForDb.__f0undrDrivePgReady;
 

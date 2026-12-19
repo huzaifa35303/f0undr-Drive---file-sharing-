@@ -39,6 +39,18 @@ export function AuthScreen({ hasUsers, onAuthenticated }: AuthScreenProps) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const [federated, setFederated] = useState(false);
+  React.useEffect(() => {
+    const status = new URLSearchParams(window.location.search).get("identity");
+    if (status === "failed") setError("Could not connect to f0undr Accounts. Try again.");
+    if (status === "offline") setError("f0undr sign-in is not configured yet. Use your Drive password.");
+    if (status === "ready") {
+      setFederated(true);
+      setMode(sessionStorage.getItem("drive-mode") === "register" ? "register" : "login");
+    }
+    if (status) window.history.replaceState(null, "", window.location.pathname);
+  }, []);
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (loading||(!step&&!human)) return;
@@ -52,7 +64,7 @@ export function AuthScreen({ hasUsers, onAuthenticated }: AuthScreenProps) {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(step ? {action:"key",ticket:step.ticket,key:accountKey,confirmKey:repeat} : {
-          action: mode, human, key:accountKey, confirmKey:repeat,
+          action: mode, human, federated, key:accountKey, confirmKey:repeat,
           email,
           password,
           name,
@@ -121,24 +133,10 @@ export function AuthScreen({ hasUsers, onAuthenticated }: AuthScreenProps) {
               Upload entire folders, find documents with f0undr AI, and share files with specific people or through password-protected links.
             </p>
 
-            <div className="mt-8 grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
-              <div className="p-4 rounded-xl bg-[var(--bg)] border border-[var(--line)]">
-                <div className="font-medium text-[var(--ink)]">Account privacy</div>
-                <p className="mt-1 text-[var(--ink-muted)]">
-                  We collect essential account details and use no third-party ad trackers.
-                </p>
-              </div>
-              <div className="p-4 rounded-xl bg-[var(--bg)] border border-[var(--line)]">
-                <div className="font-medium text-[var(--ink)]">Your files belong to you</div>
-                <p className="mt-1 text-[var(--ink-muted)]">
-                  Check your storage limit or delete your account in settings.
-                </p>
-              </div>
-            </div>
-          </div>
+                      </div>
 
           <p className="text-xs text-[var(--ink-muted)]">
-            drive.f0undrteam.site · f0undr Team · huzaifa.f0undr@gmail.com
+            f0undr Drive
           </p>
         </div>
 
@@ -190,6 +188,10 @@ export function AuthScreen({ hasUsers, onAuthenticated }: AuthScreenProps) {
 
             {appeal?<div className="space-y-4"><p role="alert">{error}</p><ReviewForm ticket={appeal} done={restart}/></div>:<form onSubmit={handleSubmit} className="space-y-4" aria-busy={loading}>
               {!step && <>
+              {federated ? <div className="flex justify-between text-sm">Using f0undr Accounts<a href="/">Use password</a></div> :
+                <a className="block rounded-lg border border-[var(--line)] py-3 text-center text-sm font-medium hover:bg-[var(--surface-muted)]" href="/api/auth/f0undr?start=1" onClick={() => sessionStorage.setItem("drive-mode", mode)}>
+                  {mode === "login" ? "Sign in" : "Sign up"} with f0undr
+                </a>}
               {mode === "register" && (
                 <div>
                   <label htmlFor="auth-name" className="block text-sm font-medium text-[var(--ink)] mb-1.5">
@@ -210,6 +212,7 @@ export function AuthScreen({ hasUsers, onAuthenticated }: AuthScreenProps) {
                 </div>
               )}
 
+              {!federated && <>
               <div>
                 <label htmlFor="auth-email" className="block text-sm font-medium text-[var(--ink)] mb-1.5">
                   Email address
@@ -247,6 +250,7 @@ export function AuthScreen({ hasUsers, onAuthenticated }: AuthScreenProps) {
                 </div>
               </div>
 
+              </>}
               {mode === "register" && (
                 <div className="space-y-2.5 pt-1 text-xs text-[var(--ink-muted)]">
                   <label className="flex items-start gap-2.5 cursor-pointer">
@@ -304,7 +308,7 @@ export function AuthScreen({ hasUsers, onAuthenticated }: AuthScreenProps) {
               </>}
               {(step||mode==="register")&&<section className="space-y-3 fd-key-step">
                 <h2 className="font-semibold">{creating?"Create your account key":"Enter your account key"}</h2>
-                <p className="text-xs text-[var(--ink-muted)]">{creating?"Use 12–128 characters, different from your password. Save this key in a password manager. You’ll need it every time you sign in. You can change it after seven days. There is no self-service recovery.":"Your password was accepted. Enter the separate key for "+email+". Three incorrect attempts lock your account for review."}</p>
+                <p className="text-xs text-[var(--ink-muted)]">{creating?"Use 12–128 characters, different from your password. Save this key in a password manager. You’ll need it every time you sign in. You can change it after seven days. There is no self-service recovery.":"Enter your Drive account key. Three incorrect attempts lock your account for review."}</p>
                 <label className="block text-sm">Account key
                   <input autoFocus={!!step} autoComplete={creating?"new-password":"off"} required type="password" minLength={creating?12:1} maxLength={128} value={accountKey} onChange={e=>{setAccountKey(e.target.value);setError(null)}} className="mt-1 block w-full rounded-lg border border-[var(--line)] px-3 py-2.5"/>
                 </label>
