@@ -1,8 +1,10 @@
 "use client";
 
+import {Theme} from "./WorkspaceExtras";
 import { HumanCheck, type Proof } from "./HumanCheck";
 import React, { useEffect, useState } from "react";
 import { MailCheck, Trash2, X } from "lucide-react";
+import { Security } from "./Security";
 import { StoragePlan } from "./StoragePlan";
 import { DriveUser, StorageUsage } from "@/lib/format";
 
@@ -90,6 +92,8 @@ export function AccountModal({ open, user, onUsage, onClose, onDeleted }: Accoun
           </button>
         </div>
 
+        <Theme/>
+        <Security/>
         <StoragePlan onUsage={onUsage}/>
         {status && (
           <div className="p-3 rounded-lg bg-[var(--success-soft)] text-[var(--success)] text-xs">

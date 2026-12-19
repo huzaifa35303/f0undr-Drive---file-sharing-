@@ -51,11 +51,13 @@ export async function POST(req: NextRequest) {
     }
 
     const db = await getDb();
+    const device = req.headers.get("user-agent")?.slice(0,200) || "Drive";
+    let verifiedEpoch = 0;
     let verifiedId: string | null = null;
     if (body.action === "key") {
       const result = await finishKey(body);
       if ("error" in result) return NextResponse.json(result,{status:result.status});
-      verifiedId = result.id;
+      verifiedId = result.id; verifiedEpoch = result.epoch;
     } else if (body.action !== "login" && body.action !== "register") {
       return NextResponse.json({error:"Invalid sign-in request."},{status:400});
     }
@@ -107,14 +109,14 @@ export async function POST(req: NextRequest) {
       const marketingOptIn = body.marketingOptIn === true ? 1 : 0;
 
       await db.execute(
-        `INSERT INTO users (id, email, name, password_hash, account_key_hash, role, storage_quota_bytes, age_confirmed, accepted_terms_at, marketing_opt_in, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`,
-        [userId, email, name, hashPassword(password), hashPassword(body.key!), assignedRole, quota, now, marketingOptIn, now]
+        `INSERT INTO users (id, email, name, password_hash, account_key_hash, key_changed, role, storage_quota_bytes, age_confirmed, accepted_terms_at, marketing_opt_in, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`,
+        [userId, email, name, hashPassword(password), hashPassword(body.key!), Date.now(), assignedRole, quota, now, marketingOptIn, now]
       );
 
       await logSystemEvent(userId, "account_created", `Registered ${assignedRole} account (${email})`);
 
-      const session = await createSession(userId);
+      const session = await createSession(userId,0,device);
       const user = {
         id: userId,
         email,
@@ -146,12 +148,13 @@ export async function POST(req: NextRequest) {
       role: string;
       password_hash: string;
       account_key_hash: string|null;
+      epoch: number; access_state: string; decision: string|null;
       storage_choice: string | null;
       storage_quota_bytes: number;
       marketing_opt_in: number;
       created_at: string;
     }>(
-      "SELECT id, email, name, role, password_hash, account_key_hash, storage_choice, storage_quota_bytes, marketing_opt_in, created_at FROM users WHERE " + (verifiedId ? "id = ?" : "email = ?"),
+      "SELECT id, email, name, role, password_hash, account_key_hash, epoch, access_state, decision, storage_choice, storage_quota_bytes, marketing_opt_in, created_at FROM users WHERE " + (verifiedId ? "id = ?" : "email = ?"),
       [verifiedId ?? email]
     );
 
@@ -159,11 +162,16 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Invalid email or password." }, { status: 401 });
     }
 
+    if (verifiedId && (verifiedEpoch !== row.epoch || row.access_state !== "active")) return NextResponse.json({error:"Sign in again.",restart:true},{status:401});
+    if (!verifiedId && row.access_state !== "active") {
+      const {ticket} = await issueStep(row);
+      return NextResponse.json({error:"Account "+(row.access_state==="review"?"under review":"blocked")+". "+(row.decision||"Contact an administrator."),appealTicket:ticket},{status:423});
+    }
     if (!verifiedId) return NextResponse.json(await issueStep(row),{status:202,headers:{"Cache-Control":"no-store"}});
     await db.execute("DELETE FROM verification_limits WHERE id = ?",[crypto.createHash("sha256").update("password:"+row.email).digest("hex")]);
-    await logSystemEvent(row.id, "login", "Signed in to f0undr Drive");
+    await logSystemEvent(row.id, "login", "Signed in · "+device);
 
-    const session = await createSession(row.id);
+    const session = await createSession(row.id,verifiedEpoch,device);
     const user = {
       id: row.id,
       email: row.email,

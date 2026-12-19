@@ -30,15 +30,17 @@ export async function GET(req: NextRequest) {
     const like = `%${q.toLowerCase()}%`;
     folders = db.queryAll(
       `SELECT f.*, 'owner' as access_role FROM folders f
-       WHERE f.owner_id = ? AND f.trashed_at IS NULL AND LOWER(f.name) LIKE ?
+       LEFT JOIN folder_descriptions d ON d.item_id = f.id
+       WHERE f.owner_id = ? AND f.trashed_at IS NULL AND (LOWER(f.name) LIKE ? OR LOWER(d.description) LIKE ?)
        ORDER BY LOWER(f.name) ASC`,
-      [user.id, like]
+      [user.id, like, like]
     );
     files = db.queryAll(
       `SELECT f.*, 'owner' as access_role FROM files f
-       WHERE f.owner_id = ? AND f.trashed_at IS NULL AND LOWER(f.name) LIKE ?
+       LEFT JOIN file_descriptions d ON d.item_id = f.id
+       WHERE f.owner_id = ? AND f.trashed_at IS NULL AND (LOWER(f.name) LIKE ? OR LOWER(d.description) LIKE ?)
        ORDER BY f.updated_at DESC`,
-      [user.id, like]
+      [user.id, like, like]
     );
   } else if (section === "starred") {
     folders = db.queryAll(
@@ -150,6 +152,19 @@ export async function GET(req: NextRequest) {
   const [folderRows,fileRows,trail,usage]=await Promise.all([
     folders, files, breadcrumbs, getUserStorageUsage(user.id)
   ]);
+  async function addDescriptions(type:"file"|"folder", rows:unknown[]){
+    const owned=(rows as Array<{id:string;owner_id:string;description?:string}>).filter(row=>row.owner_id===user!.id);
+    for(let i=0;i<owned.length;i+=400){
+      const batch=owned.slice(i,i+400);
+      const notes=await db.queryAll<{item_id:string;description:string}>(
+        "SELECT item_id,description FROM "+type+"_descriptions WHERE item_id IN ("+batch.map(()=>"?").join(",")+")",
+        batch.map(row=>row.id)
+      );
+      const text=new Map(notes.map(note=>[note.item_id,note.description]));
+      for(const row of batch)row.description=text.get(row.id)??"";
+    }
+  }
+  await Promise.all([addDescriptions("folder",folderRows),addDescriptions("file",fileRows)]);
   return NextResponse.json({folders:folderRows,files:fileRows,breadcrumbs:trail,usage},
     {headers:{"Cache-Control":"private, no-store"}});
 }

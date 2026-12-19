@@ -47,6 +47,9 @@ export async function GET(req: NextRequest) {
      FROM files`
   );
 
+  const securityEvents=await db.queryAll(`SELECT l.id,u.email,l.message,l.created_at FROM system_logs l JOIN users u ON u.id=l.user_id
+    WHERE l.event IN ('login','incorrect_key','key_locked','appeal','admin_review','access_decision','key_changed','device_removed')
+    ORDER BY l.created_at DESC LIMIT 30`);
   const recentLogs = await db.queryAll(
     `SELECT a.id, a.action, a.resource_type, a.resource_id, a.resource_name, a.details, a.created_at,
             u.name as user_name, u.email as user_email
@@ -73,6 +76,6 @@ export async function GET(req: NextRequest) {
       docsBytes: Number(breakdown?.docsbytes ?? 0),
       otherBytes: Number(breakdown?.otherbytes ?? 0),
     },
-    recentLogs,
+    securityEvents, recentLogs,
   });
 }

@@ -8,6 +8,7 @@ export type Choice = {
   gb: number;
   status: "active" | "pending" | "approved" | "rejected";
   reason: string;
+  requestedAt:string; reviewedAt?:string;
   adminReason?: string;
 };
 
@@ -24,6 +25,8 @@ async function send(method: string, body?: object) {
 export function StoragePlan({initial, onUsage}: {initial?: StorageUsage; onUsage:(usage: StorageUsage)=>void}) {
   const [usage,setUsage] = useState(initial);
   const [choice,setChoice] = useState<Choice|null>(null);
+  const [groups,setGroups]=useState<{category:string;bytes:number}[]>([]);
+  const [history,setHistory]=useState<Choice[]>([]);
   const [gb,setGb] = useState(0);
   const [reason,setReason] = useState("");
   const [busy,setBusy] = useState(false);
@@ -32,7 +35,7 @@ export function StoragePlan({initial, onUsage}: {initial?: StorageUsage; onUsage
     if (initial) return;
     let live = true;
     send("GET").then(data=>{
-      if (live) {setChoice(data.choice); setUsage(data.usage); onUsage(data.usage);}
+      if (live) {setGroups(data.groups||[]);setHistory(data.history||[]);setChoice(data.choice); setUsage(data.usage); onUsage(data.usage);}
     }).catch(()=>{if(live) setError("Could not load storage. Reopen settings to retry.");});
     return ()=>{live=false;};
   },[initial,onUsage]);
@@ -42,6 +45,7 @@ export function StoragePlan({initial, onUsage}: {initial?: StorageUsage; onUsage
     setError("");
     try {
       const data = await send("POST",{gb,reason,previousId:choice?.id});
+      if(choice)setHistory(old=>[choice,...old]);
       setChoice(data.choice);
       setUsage(data.usage);
       setGb(0);
@@ -55,7 +59,17 @@ export function StoragePlan({initial, onUsage}: {initial?: StorageUsage; onUsage
     <h2 className="font-semibold text-lg">{initial ? "Choose your storage" : "Storage plan"}</h2>
     {error && <p role="alert" className="text-red-600">{error}</p>}
     {!usage ? !error && <p role="status">Loading storage…</p> : <>
-      <p className="text-[var(--ink-muted)]">{formatBytes(usage.usedBytes)} used · {formatBytes(usage.quotaBytes)} available in your plan</p>
+      <p className="tabular-nums text-[var(--ink-muted)]">{formatBytes(usage.usedBytes)} of {formatBytes(usage.quotaBytes)} used</p>
+      {groups.map(group=><div key={group.category} className="space-y-1 text-xs">
+        <div className="flex justify-between"><span>{group.category}</span><span className="tabular-nums">{formatBytes(Number(group.bytes))}</span></div>
+        <div className="h-1.5 rounded-full bg-[var(--surface-muted)]"><div className="rounded-full bg-[var(--accent)] h-full" style={{width:100*Number(group.bytes)/Math.max(1,usage.usedBytes)+"%"}}/></div>
+      </div>)}
+      {history.length>0&&<details><summary className="cursor-pointer">Storage history</summary>
+        {history.map((item,i)=><article key={item.id+i} className="py-2 text-xs break-words">
+          <strong>{item.gb} GB · {item.status==="pending"?"requested":item.status}</strong> · {new Date(item.reviewedAt||item.requestedAt).toLocaleString()}
+          <p>{item.adminReason||item.reason}</p>
+        </article>)}
+      </details>}
       {choice && <div role="status" className="rounded-xl p-3 bg-[var(--surface-muted)] break-words">
         <strong>{choice.gb} GB · {choice.status}</strong>
         {choice.reason && <p className="mt-1">Your reason — {choice.reason}</p>}
@@ -63,13 +77,13 @@ export function StoragePlan({initial, onUsage}: {initial?: StorageUsage; onUsage
         {choice.status==="pending" && <p className="mt-1">Your current limit stays in place until approval.</p>}
       </div>}
       {choice?.status!=="pending" && <>
-        <label className="block font-medium">Storage size
+        <label className="block font-medium">Storage limit
           <select className={field} value={gb} onChange={e=>setGb(Number(e.target.value))} disabled={busy}>
             <option disabled value={0}>Select a size</option>
             {[1,5,25,100,500].map(n=><option key={n} value={n} disabled={usage.usedBytes>n*1024**3}>{n} GB{usage.usedBytes>n*1024**3?" · below current usage":""}</option>)}
           </select>
         </label>
-        <p className="text-xs text-[var(--ink-muted)]">1 GB and 5 GB apply immediately. Larger plans need admin approval. Track requests in Account settings.</p>
+        <p className="text-xs text-[var(--ink-muted)]">1 GB and 5 GB apply immediately. Larger plans need admin approval. Check request status in account settings.</p>
         {gb>5 && <label className="block">Why do you need {gb} GB?
           <textarea className={field} rows={3} required maxLength={1000} value={reason} onChange={e=>setReason(e.target.value)}/>
         </label>}

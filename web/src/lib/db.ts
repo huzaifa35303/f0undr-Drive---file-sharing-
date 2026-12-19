@@ -22,6 +22,58 @@ const linkColumns = {
   notify: "INTEGER NOT NULL DEFAULT 0",
 };
 
+const migrations = [
+  {
+    "table": "users",
+    "name": "key_changed",
+    "type": "BIGINT"
+  },
+  {
+    "table": "users",
+    "name": "failed_keys",
+    "type": "INTEGER NOT NULL DEFAULT 0"
+  },
+  {
+    "table": "users",
+    "name": "access_state",
+    "type": "TEXT NOT NULL DEFAULT 'active'"
+  },
+  {
+    "table": "users",
+    "name": "appeal",
+    "type": "TEXT"
+  },
+  {
+    "table": "users",
+    "name": "decision",
+    "type": "TEXT"
+  },
+  {
+    "table": "users",
+    "name": "epoch",
+    "type": "INTEGER NOT NULL DEFAULT 0"
+  },
+  {
+    "table": "sessions",
+    "name": "epoch",
+    "type": "INTEGER NOT NULL DEFAULT -1"
+  },
+  {
+    "table": "sessions",
+    "name": "device",
+    "type": "TEXT"
+  },
+  {
+    "table": "files",
+    "name": "color",
+    "type": "TEXT"
+  },
+  {
+    "table": "folders",
+    "name": "color",
+    "type": "TEXT"
+  }
+];
 const SCHEMA_STATEMENTS = [
   `CREATE TABLE IF NOT EXISTS users (
     id TEXT PRIMARY KEY,
@@ -37,6 +89,7 @@ const SCHEMA_STATEMENTS = [
     marketing_opt_in INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL
   )`,
+  "CREATE TABLE IF NOT EXISTS storage_history (id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, payload TEXT NOT NULL, created_at TEXT NOT NULL)",
   `CREATE TABLE IF NOT EXISTS verification_challenges (
     id TEXT PRIMARY KEY, purpose TEXT NOT NULL, answer TEXT NOT NULL, expires BIGINT NOT NULL
   )`,
@@ -79,6 +132,8 @@ const SCHEMA_STATEMENTS = [
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
   )`,
+  "CREATE TABLE IF NOT EXISTS file_descriptions (item_id TEXT PRIMARY KEY REFERENCES files(id) ON DELETE CASCADE, description TEXT NOT NULL)",
+  "CREATE TABLE IF NOT EXISTS folder_descriptions (item_id TEXT PRIMARY KEY REFERENCES folders(id) ON DELETE CASCADE, description TEXT NOT NULL)",
   `CREATE TABLE IF NOT EXISTS share_links (
     id TEXT PRIMARY KEY,
     token TEXT UNIQUE NOT NULL,
@@ -184,6 +239,11 @@ function getSqliteClient(): DbClient {
     if (!colNames.has("age_confirmed")) db.exec("ALTER TABLE users ADD COLUMN age_confirmed INTEGER NOT NULL DEFAULT 1");
     if (!colNames.has("accepted_terms_at")) db.exec("ALTER TABLE users ADD COLUMN accepted_terms_at TEXT");
     if (!colNames.has("marketing_opt_in")) db.exec("ALTER TABLE users ADD COLUMN marketing_opt_in INTEGER NOT NULL DEFAULT 0");
+    for (const {table,name,type} of migrations) {
+      const columns = db.prepare("PRAGMA table_info("+table+")").all();
+      if (!columns.some(c=>c.name===name)) db.exec("ALTER TABLE "+table+" ADD COLUMN "+name+" "+type);
+    }
+    db.prepare("UPDATE users SET key_changed=? WHERE account_key_hash IS NOT NULL AND key_changed IS NULL").run(Date.now());
     const links = db.prepare("PRAGMA table_info(share_links)").all();
     for (const [name, type] of Object.entries(linkColumns)) {
       if (!links.some(c => c.name === name)) db.exec("ALTER TABLE share_links ADD COLUMN " + name + " " + type);
@@ -224,6 +284,9 @@ async function getPgClient(): Promise<DbClient> {
       }
       await pool.query("ALTER TABLE users ADD COLUMN IF NOT EXISTS account_key_hash TEXT");
       await pool.query("ALTER TABLE users ADD COLUMN IF NOT EXISTS storage_choice TEXT");
+      for (const {table,name,type} of migrations)
+        await pool.query("ALTER TABLE "+table+" ADD COLUMN IF NOT EXISTS "+name+" "+type);
+      await pool.query("UPDATE users SET key_changed=$1 WHERE account_key_hash IS NOT NULL AND key_changed IS NULL",[Date.now()]);
       for (const [name, type] of Object.entries(linkColumns)) {
         await pool.query('ALTER TABLE share_links ADD COLUMN IF NOT EXISTS ' + name + ' ' + type);
       }

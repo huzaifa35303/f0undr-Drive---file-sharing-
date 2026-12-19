@@ -134,7 +134,6 @@ export async function getBreadcrumbs(
 ): Promise<Array<{ id: string; name: string }>> {
   if (!folderId) return [];
   const db = await getDb();
-  // Load the path in one round trip. UNION also terminates malformed cycles.
   const rows = await db.queryAll<{id:string;name:string;parent_id:string|null;granted:number}>(
     `WITH RECURSIVE ancestors(id,name,parent_id,owner_id,trashed_at) AS (
       SELECT id,name,parent_id,owner_id,trashed_at FROM folders WHERE id=?
@@ -209,7 +208,6 @@ export async function permanentlyDeleteFolderTree(folderId: string, ownerId: str
   }
 
   await db.execute(`DELETE FROM files WHERE folder_id IN (${placeholders})`, allFolderIds);
-  // Explicitly remove descendants even when an older database lacks ON DELETE CASCADE.
   for (const id of [...allFolderIds].reverse()) {
     const deleted = await db.queryOne("DELETE FROM folders WHERE id = ? AND owner_id = ? RETURNING id", [id,ownerId]);
     if (!deleted) throw Error("Folder deletion not confirmed");
@@ -270,4 +268,17 @@ export async function ensureNestedFolder(
   }
 
   return currentParentId;
+}
+
+export async function recordUpload(owner:string,id:string,name:string,folder:string|null,hash:string,size:number) {
+  const db=await getDb();
+  const prior=await db.queryOne<{version:number}>("SELECT MAX(version) AS version FROM files WHERE owner_id=? AND id<>? AND name=? AND COALESCE(folder_id,'')=? AND trashed_at IS NULL",[owner,id,name,folder??""]);
+  if(prior?.version){
+    const version=Number(prior.version)+1;
+    await db.execute("UPDATE files SET version=? WHERE id=? AND owner_id=?",[version,id,owner]);
+    await logSystemEvent(owner,"version",name+" · version "+version+" saved. Earlier uploads remain in the folder.");
+  }
+  if(!/^[a-f0-9]{64}$/i.test(hash))return;
+  const match=await db.queryOne<{name:string}>("SELECT name FROM files WHERE owner_id=? AND id<>? AND sha256=? AND size_bytes=? AND trashed_at IS NULL LIMIT 1",[owner,id,hash,size]);
+  if(match)await logSystemEvent(owner,"duplicate",name+" matches "+match.name+". Both copies kept.");
 }

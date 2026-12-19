@@ -1,4 +1,5 @@
 "use client";
+import { ScanLoader } from "./DriveLoaders";
 import React,{useState,useRef,useEffect,useMemo} from "react";
 import {BrainCircuit,Maximize2,Minimize2,X,Plus,Send,Paperclip,FileText,ShieldCheck,History,Network,MessageSquare,Pin,Trash2,Check,ArrowUpRight} from "lucide-react";
 import {knowledge,risky,describe,type Doc,type Language,type Snapshot,type RecordRow,type TextIndex,type Message} from "@/lib/brain";
@@ -239,6 +240,7 @@ export function FounderAiDrawer({open,onClose,folderId,onPreview,onShare,onOrgan
           {chats.map(r=><div className="brain-row" key={r.id}><button className="brain-file" disabled={!!busy} onClick={()=>{reset();setGeneral(JSON.parse(r.payload)[0]?.mode==="general");setThread(r.id);setMessages(JSON.parse(r.payload))}}><span>{JSON.parse(r.payload)[0]?.content}</span></button><button aria-label={r.pinned?"Unpin":"Pin"} aria-pressed={!!r.pinned} onClick={()=>save({...r,pinned:r.pinned?0:1})}><Pin size={16}/></button><button aria-label="Delete chat" onClick={()=>{if(confirm("Delete this conversation?")){if(thread===r.id)reset();void save(r,true)}}}><Trash2 size={16}/></button></div>)}
         </>}
       </main>
+      {busy.startsWith("Reading ")&&<ScanLoader/>}
       {busy&&<div className="brain-row brain-status" role="status"><BrainCircuit className="brain-pulse" size={19}/><span>{busy}</span><TypingDots/>{controller.current&&<button onClick={()=>controller.current?.abort()}>Stop</button>}</div>}
       {note&&<div role="status" className="brain-status">{note}</div>}
       {tab==="Chat"&&<footer>

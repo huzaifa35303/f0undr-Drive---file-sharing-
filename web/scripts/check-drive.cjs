@@ -1,4 +1,3 @@
-// Run real route handlers against disposable SQLite and blobs, without loading .env.local.
 const fs=require("node:fs"),path=require("node:path"),os=require("node:os");
 const assert=require("node:assert/strict");
 const ts=require("typescript");
@@ -24,7 +23,7 @@ global.fetch=async (url,opts={})=>{
 async function main(){
  const {sync}=await import("../../desktop/sync.mjs");
  const db=await require(src+"/lib/db").getDb();
- await db.execute("INSERT INTO users(id,email,name,password_hash,created_at) VALUES (?,?,?,?,?)",["owner","test@example.test","Test","unused",new Date().toISOString()]);
+ await db.execute("INSERT INTO users(id,email,name,password_hash,account_key_hash,created_at) VALUES (?,?,?,?,?,?)",["owner","test@example.test","Test","unused","fixture",new Date().toISOString()]);
  const {token}=await require(src+"/lib/auth").createSession("owner");
  const call=(p,body,headers={})=>fetch(origin+"/api/"+p,{method:body===undefined?"GET":"POST",headers:{Authorization:"Bearer "+token,...headers},body:Buffer.isBuffer(body)?body:JSON.stringify(body)});
  assert.equal((await call("files/upload",{})).status,403);
@@ -69,6 +68,7 @@ async function main(){
  const nextPlan=await (await call("storage",{gb:500,reason:"Extra",previousId:pendingPlan.choice.id},applicant)).json();
  assert.equal((await review(nextPlan.choice.id,"rejected","Insufficient capacity")).status,200);
  const resultPlan=await (await call("storage",undefined,applicant)).json();
+ assert.equal(resultPlan.history.length,3);
  assert.equal(resultPlan.choice.adminReason,"Insufficient capacity");
  assert.equal(resultPlan.usage.quotaBytes,100*1024**3);
  await db.execute("UPDATE users SET role='user' WHERE id='owner'");
@@ -90,7 +90,7 @@ async function main(){
  assert.equal((await call("auth",{action:"key",ticket:step.ticket,key})).status,401);
  const legacy="legacy@example.test";
  const legacyHash=require(src+"/lib/auth").hashPassword(credentials.password);
- await db.execute("INSERT INTO users(id,email,name,password_hash,created_at) VALUES (?,?,?,?,?)",["legacy",legacy,"Legacy",legacyHash,new Date().toISOString()]);
+ await db.execute("INSERT INTO users(id,email,name,password_hash,account_key_hash,created_at) VALUES (?,?,?,?,?,?)",["legacy",legacy,"Legacy",legacyHash,null,new Date().toISOString()]);
  const enroll=await (await call("auth",{...credentials,email:legacy,action:"login",human:await proof()})).json();
  assert(enroll.setup&&!enroll.token);
  const setup={action:"key",ticket:enroll.ticket,key,confirmKey:key};
@@ -100,10 +100,39 @@ async function main(){
  const blocked=await fetch(origin+"/api/account",{method:"DELETE",headers:{Authorization:"Bearer "+created.token},body:JSON.stringify({human:await proof()})});
  assert.equal(blocked.status,400);
  console.log("PASS: key enrollment, hashed storage, no early login, incorrect and correct keys, replay and human verification");
+ const rotate={action:"change",old:key,key:"replacement-key-994",confirmKey:"replacement-key-994"};
+ assert.equal((await call("security",rotate,applicant)).status,409);
+ const sessions=await (await call("security",undefined,applicant)).json();
+ assert.equal(sessions.devices.length,2);
+ assert.equal((await call("security",{action:"revoke",id:sessions.devices.find(d=>!d.here).id},applicant)).status,200);
+ const failedLogin=async()=>call("auth",{action:"key",ticket:(await (await login()).json()).ticket,key:"invalid"});
+ assert.equal((await failedLogin()).status,401);
+ assert.equal((await failedLogin()).status,401);
+ const third=await failedLogin();
+ assert.equal(third.status,423);
+ assert.equal((await call("security",undefined,applicant)).status,401);
+ const appeal={action:"appeal",ticket:(await third.json()).appealTicket,reason:"Please review"};
+ assert.equal((await call("security",appeal)).status,200);
+ assert.equal((await call("security",appeal)).status,401);
+ const decision={action:"review",id:created.user.id,epoch:0,state:"blocked",reason:"Investigating"};
+ assert.equal((await call("security",decision)).status,403);
+ await db.execute("UPDATE users SET role='admin' WHERE id='owner'");
+ assert.equal((await call("security",decision)).status,200);
+ assert.equal((await login()).status,423);
+ assert.equal((await call("security",{...decision,state:"active",epoch:1})).status,200);
+ await db.execute("UPDATE users SET role='user' WHERE id='owner'");
+ const signWith=async key=>call("auth",{action:"key",ticket:(await (await login()).json()).ticket,key});
+ const renewed={Authorization:"Bearer "+(await (await signWith(key)).json()).token};
+ await db.execute("UPDATE users SET key_changed=? WHERE id=?",[Date.now()-7*86400000,created.user.id]);
+ assert.equal((await call("security",rotate,renewed)).status,200);
+ assert.equal((await call("security",undefined,renewed)).status,401);
+ assert.equal((await signWith(key)).status,401);
+ assert.equal((await signWith(rotate.key)).status,200);
+ console.log("PASS: cross-session lock, appeals, block, unlock, device revocation and seven-day rotation");
  const memory={kind:"memory",id:crypto.randomUUID(),payload:"Group receipts by month"};
  assert.equal((await call("assistant",memory)).status,200);
  assert.equal((await (await call("assistant")).json()).records[0].payload,memory.payload);
- await db.execute("INSERT INTO users(id,email,name,password_hash,created_at) VALUES (?,?,?,?,?)",["other","other@example.test","Other","unused",new Date().toISOString()]);
+ await db.execute("INSERT INTO users(id,email,name,password_hash,account_key_hash,created_at) VALUES (?,?,?,?,?,?)",["other","other@example.test","Other","unused","fixture",new Date().toISOString()]);
  const other=await require(src+"/lib/auth").createSession("other");
  const outside={Authorization:"Bearer "+other.token};
  assert.equal((await call("storage",{gb:5},outside)).status,200);
@@ -129,6 +158,31 @@ async function main(){
  upload.append("files",new Blob(["sample"]),"nested.txt");
  upload.append("folderId",childFolder.id);
  const nested=(await (await fetch(origin+"/api/files/upload",{method:"POST",headers:{Authorization:"Bearer "+token},body:upload})).json()).files[0];
+ for(const [type,id] of [["file",nested.id],["folder",childFolder.id]]){
+   const note={type,id,description:"  Launch brief "+type+"  ",previous:""};
+   assert.equal((await call("description",note,outside)).status,404);
+   assert.equal((await call("description",{...note,description:"x".repeat(1001)})).status,400);
+   assert.equal((await call("description",note)).status,200);
+   assert.equal((await call("description",{...note,description:"stale"})).status,409);
+   const found=await (await call("items?q=launch%20brief")).json();
+   assert.equal(found[type+"s"][0].description,note.description.trim());
+   assert.equal((await call("description",{...note,previous:note.description.trim(),description:"New note"})).status,200);
+   if(type==="file"){
+     const sharedList=await (await call("items?folderId="+childFolder.id,undefined,outside)).json();
+     assert.equal(sharedList.files.find(row=>row.id===nested.id)?.description,undefined);
+   }
+   assert.equal((await call("description",{...note,previous:"New note",description:""})).status,200);
+ }
+ console.log("PASS: private file and folder descriptions, search, conflict protection, limits and removal");
+ const secondUpload=(await (await fetch(origin+"/api/files/upload",{method:"POST",headers:{Authorization:"Bearer "+token},body:upload})).json()).files[0];
+ assert.equal(secondUpload.version,2);
+ assert.equal((await call("color",{id:nested.id,type:"file",color:"rose"},outside)).status,403);
+ assert.equal((await call("color",{id:nested.id,type:"file",color:"teal"})).status,200);
+ assert.equal((await call("color",{id:childFolder.id,type:"folder",color:"amber"})).status,200);
+ const feed=await (await call("activity?links=1")).json();
+ assert(feed.events.some(n=>n.message.includes("Both copies kept")));
+ assert.equal(Number((await (await call("storage")).json()).groups[0].bytes),12);
+ console.log("PASS: version numbering, duplicate alerts, storage breakdown and owner-only colors");
  await call("shares",{mode:"link",resourceType:"folder",resourceId:childFolder.id});
  for(const f of [rootFolder,sibling])assert.equal((await change(f.id,"PATCH")).status,200);
  assert.equal((await trash()).length,2);
@@ -143,7 +197,7 @@ async function main(){
  assert.equal(deleted.status,200);
  const resultTree=await deleted.json();
  assert.deepEqual(resultTree.removed.folders,[rootFolder.id,childFolder.id,nestedFolder.id]);
- assert.deepEqual(resultTree.removed.files,[nested.id]);
+ assert.deepEqual(resultTree.removed.files.sort(),[nested.id,secondUpload.id].sort());
  assert.equal(storage.readBlobStats(nested.storage_key),null);
  assert.equal(await db.queryOne("SELECT id FROM share_links WHERE resource_id=?",[childFolder.id]),undefined);
  assert.deepEqual((await trash()).map(f=>f.id),[sibling.id]);

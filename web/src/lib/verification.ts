@@ -1,5 +1,6 @@
 import {randomBytes,randomInt,randomUUID} from "node:crypto";
 import {hashPassword,sha256Hex,verifyPassword} from "./auth";
+import {logSystemEvent} from "./drive";
 import {getDb} from "./db";
 
 export async function checkLimit(scope:string,max:number){
@@ -41,11 +42,11 @@ export function keyError(key:unknown,confirm:unknown,password:string){
   return "";
 }
 
-export async function issueStep(row:{id:string;password_hash:string;account_key_hash:string|null}){
+export async function issueStep(row:{id:string;password_hash:string;account_key_hash:string|null;epoch:number}){
   const ticket=randomBytes(32).toString("hex");
   const setup=!row.account_key_hash;
   const db=await getDb();
-  await db.execute("INSERT INTO login_steps (digest,user_id,password_hash,setup,expires) VALUES(?,?,?,?,?)",[sha256Hex(ticket),row.id,sha256Hex(row.password_hash),setup?1:0,Date.now()+300000]);
+  await db.execute("INSERT INTO login_steps (digest,user_id,password_hash,setup,expires) VALUES(?,?,?,?,?)",[sha256Hex(ticket),row.id,sha256Hex(row.password_hash+":"+row.epoch),setup?1:0,Date.now()+300000]);
   return {ticket,setup};
 }
 
@@ -54,26 +55,40 @@ export async function finishKey(body:{ticket?:string;key?:string;confirmKey?:str
   if(typeof body.ticket!=="string"||body.ticket.length!==64)return expired;
   const digest=sha256Hex(body.ticket);
   const db=await getDb();
-  const row=await db.queryOne<{id:string;password_hash:string;account_key_hash:string|null;prior:string;setup:number}>(
-    "SELECT u.id,u.password_hash,u.account_key_hash,t.password_hash AS prior,t.setup FROM login_steps t JOIN users u ON u.id=t.user_id WHERE t.digest=? AND t.expires>?",[digest,Date.now()]);
-  if(!row || sha256Hex(row.password_hash)!==row.prior || Boolean(row.setup)!==!row.account_key_hash)return expired;
+  const row=await db.queryOne<{id:string;password_hash:string;account_key_hash:string|null;epoch:number;access_state:string;prior:string;setup:number}>(
+    "SELECT u.id,u.epoch,u.access_state,u.password_hash,u.account_key_hash,t.password_hash AS prior,t.setup FROM login_steps t JOIN users u ON u.id=t.user_id WHERE t.digest=? AND t.expires>?",[digest,Date.now()]);
+  if(!row || row.access_state!=="active" || sha256Hex(row.password_hash+":"+row.epoch)!==row.prior || Boolean(row.setup)!==!row.account_key_hash)return expired;
   const key=body.key;
   if(typeof key!=="string"||!key||key.length>128)return {status:400,error:"Enter your account key."};
-  if(!await checkLimit("key:"+row.id,6))return {status:429,error:"Too many attempts. Try again in 10 minutes.",restart:true};
+
   if(row.setup){
     const error=keyError(key,body.confirmKey,"");
     if(error)return {status:400,error};
     if(verifyPassword(key,row.password_hash))return {status:400,error:"Choose a key different from your password."};
   }else if(!row.account_key_hash||!verifyPassword(key,row.account_key_hash)){
-    return {status:401,error:"Incorrect account key. Try again."};
+    const locked=await failedKey(row.id,row.epoch);
+    if(locked) return {status:423,error:"Three incorrect keys. Your account is under admin review.",appealTicket:body.ticket};
+    return {status:401,error:"Incorrect account key. Three failures lock your account."};
   }
   const consumed=await db.queryOne("DELETE FROM login_steps WHERE digest=? AND expires>? RETURNING digest",[digest,Date.now()]);
   if(!consumed)return expired;
   if(row.setup){
-    const updated=await db.queryOne("UPDATE users SET account_key_hash=? WHERE id=? AND account_key_hash IS NULL AND password_hash=? RETURNING id",[hashPassword(key),row.id,row.password_hash]);
+    const updated=await db.queryOne("UPDATE users SET account_key_hash=?,key_changed=? WHERE id=? AND account_key_hash IS NULL AND password_hash=? RETURNING id",[hashPassword(key),Date.now(),row.id,row.password_hash]);
     if(!updated)return expired;
     await db.execute("DELETE FROM sessions WHERE user_id=?",[row.id]);
   }
-  await db.execute("DELETE FROM verification_limits WHERE id=?",[sha256Hex("key:"+row.id)]);
-  return {id:row.id};
+  const ok=await db.queryOne("UPDATE users SET failed_keys=0 WHERE id=? AND epoch=? AND access_state='active' AND password_hash=? RETURNING id",[row.id,row.epoch,row.password_hash]);
+  if(!ok)return expired;
+  return {id:row.id,epoch:row.epoch};
+}
+
+export async function failedKey(id:string,epoch:number) {
+  const db=await getDb();
+  const row=await db.queryOne<{failed_keys:number}>(
+    "UPDATE users SET failed_keys=failed_keys+1, access_state=CASE WHEN failed_keys>=2 THEN 'review' ELSE 'active' END, decision=NULL WHERE id=? AND epoch=? AND access_state='active' RETURNING failed_keys",[id,epoch]);
+  if(!row)return true;
+  const locked=row.failed_keys>=3;
+  if(locked)await db.execute("DELETE FROM sessions WHERE user_id=?",[id]);
+  await logSystemEvent(id,locked?"key_locked":"incorrect_key",locked?"Three failed keys. Admin review required.":"Incorrect key attempt "+row.failed_keys+" of 3","warn");
+  return locked;
 }

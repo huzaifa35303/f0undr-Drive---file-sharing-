@@ -1,5 +1,7 @@
 "use client";
 
+import { ProfileSkeleton } from "./DriveLoaders";
+import {ReviewForm} from "./Security";
 import { Choice, ReviewStorage } from "./StoragePlan";
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
@@ -40,6 +42,7 @@ interface AdminOverview {
     docsBytes: number;
     otherBytes: number;
   };
+  securityEvents: Array<{id:string;email:string;message:string;created_at:string}>;
   recentLogs: Array<{
     id: string;
     action: string;
@@ -57,6 +60,7 @@ interface AdminUserRow {
   email: string;
   name: string;
   role: "admin" | "user";
+  access_state:string; epoch:number; appeal:string|null; failed_keys:number;
   choice: Choice | null;
   storage_quota_bytes: number;
   used_bytes: number;
@@ -334,6 +338,19 @@ export function AdminDashboard({ currentUser }: { currentUser: DriveUser }) {
 
       <main className="max-w-7xl mx-auto p-4 sm:p-8 space-y-6">
         <section className="rounded-xl border border-[var(--line)] bg-[var(--surface)] p-5 space-y-4">
+          <h2 className="font-semibold">Account security</h2>
+          {users.length>0&&users.filter(u=>u.role==="admin"&&u.access_state==="active").length<2&&<p className="text-sm text-[var(--warning)]">Only one active administrator. Add a second trusted admin who can review your account if you get locked out.</p>}
+          <p className="text-sm">{users.filter(u=>u.access_state==="review").length} under review · {users.filter(u=>u.access_state==="blocked").length} blocked · {users.filter(u=>u.appeal).length} appeals</p>
+          <details><summary className="cursor-pointer text-sm">Recent security activity</summary>
+            {overview?.securityEvents?.map(e=><p key={e.id} className="break-words py-2 text-xs border-b border-[var(--line)]">{new Date(e.created_at).toLocaleString()} · {e.email} · {e.message}</p>)}
+          </details>
+          {users.map(u=>u.access_state!=="active"&&<article className="space-y-2 border-t border-[var(--line)] pt-4 break-words" key={u.id+":"+u.epoch}>
+            <strong>{u.email} · {u.access_state}</strong>
+            <p>{u.appeal||"No appeal submitted"}</p>
+            <ReviewForm target={u} done={loadAll}/>
+          </article>)}
+        </section>
+        <section className="rounded-xl border border-[var(--line)] bg-[var(--surface)] p-5 space-y-4">
           <h2 className="font-semibold">Storage requests · {users.filter(u=>u.choice?.status==="pending").length}</h2>
           {users.map(u=>u.choice?.status==="pending" && <article key={u.choice.id} className="border-t border-[var(--line)] pt-4 space-y-2 text-sm break-words">
             <strong>{u.email} · {formatBytes(Number(u.storage_quota_bytes))} → {u.choice.gb} GB</strong>
@@ -455,7 +472,7 @@ export function AdminDashboard({ currentUser }: { currentUser: DriveUser }) {
 
         {loading && overview && <div role="status" aria-label="Refreshing dashboard" className="fd-loading-line"/>}
         {loading && !overview ? (
-          <SkeletonRows rows={5} />
+          tab==="users"?<ProfileSkeleton/>:<SkeletonRows rows={5} />
         ) : tab === "users" ? (
           <div className="space-y-2">
             <p className="text-xs text-[var(--ink-muted)]">
@@ -706,7 +723,7 @@ export function AdminDashboard({ currentUser }: { currentUser: DriveUser }) {
 
             {loadingInspector ? (
               <div className="p-6">
-                <SkeletonRows rows={4} />
+                <ProfileSkeleton/>
               </div>
             ) : inspectedUser ? (
               <>

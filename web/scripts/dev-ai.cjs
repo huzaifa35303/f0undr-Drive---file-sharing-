@@ -1,4 +1,3 @@
-// Optional local companion. Keep the AI server private to this machine.
 const path=require("node:path");
 const fs=require("node:fs");
 const {spawn}=require("node:child_process");

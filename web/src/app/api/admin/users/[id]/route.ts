@@ -96,7 +96,7 @@ export async function PATCH(
   }
 
   if (typeof body.password === "string" && body.password.length >= 8) {
-    await db.execute("UPDATE users SET password_hash = ? WHERE id = ?", [
+    await db.execute("UPDATE users SET password_hash = ?, epoch = epoch + 1 WHERE id = ?", [
       hashPassword(body.password),
       id,
     ]);

@@ -12,7 +12,7 @@ export async function GET(req: NextRequest) {
 
   const db = await getDb();
   const users = await db.queryAll(
-    `SELECT u.id, u.email, u.name, u.role, u.storage_choice, u.storage_quota_bytes, u.created_at,
+    `SELECT u.id, u.email, u.name, u.role, u.epoch, u.access_state, u.appeal, u.failed_keys, u.storage_choice, u.storage_quota_bytes, u.created_at,
             COALESCE(f.used_bytes, 0) as used_bytes,
             COALESCE(f.file_count, 0) as file_count,
             COALESCE(d.folder_count, 0) as folder_count

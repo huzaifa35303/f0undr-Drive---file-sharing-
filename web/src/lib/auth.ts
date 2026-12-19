@@ -36,7 +36,7 @@ export function sha256Hex(value: string): string {
   return crypto.createHash("sha256").update(value).digest("hex");
 }
 
-export async function createSession(userId: string): Promise<{ token: string; expiresAt: string }> {
+export async function createSession(userId: string, epoch = 0, device = "Drive"): Promise<{ token: string; expiresAt: string }> {
   const db = await getDb();
   const token = crypto.randomBytes(32).toString("hex");
   const tokenHash = sha256Hex(token);
@@ -45,8 +45,8 @@ export async function createSession(userId: string): Promise<{ token: string; ex
   const expires = new Date(now.getTime() + SESSION_TTL_DAYS * 24 * 60 * 60 * 1000);
 
   await db.execute(
-    "INSERT INTO sessions (id, user_id, token_hash, expires_at, created_at) VALUES (?, ?, ?, ?, ?)",
-    [id, userId, tokenHash, expires.toISOString(), now.toISOString()]
+    "INSERT INTO sessions (id, user_id, token_hash, expires_at, created_at, epoch, device) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    [id, userId, tokenHash, expires.toISOString(), now.toISOString(), epoch, device.slice(0,200)]
   );
 
   return { token, expiresAt: expires.toISOString() };
@@ -74,7 +74,7 @@ export async function getUserFromToken(token: string | undefined | null): Promis
     `SELECT u.id, u.email, u.name, u.role, u.storage_choice, u.storage_quota_bytes, u.marketing_opt_in, u.created_at, s.expires_at
      FROM sessions s
      JOIN users u ON u.id = s.user_id
-     WHERE s.token_hash = ?`,
+     WHERE s.token_hash = ? AND u.account_key_hash IS NOT NULL AND u.access_state='active' AND u.epoch=s.epoch`,
     [sha256Hex(token)]
   );
 
@@ -102,7 +102,7 @@ export async function getRequestUser(req?: NextRequest): Promise<AuthUser | null
     if (authHeader?.startsWith("Bearer ")) {
       const bearerToken = authHeader.slice(7).trim();
       const user = await getUserFromToken(bearerToken);
-      if (user) return user;
+      return user;
     }
     const reqCookie = req.cookies.get(SESSION_COOKIE_NAME)?.value;
     if (reqCookie) return getUserFromToken(reqCookie);

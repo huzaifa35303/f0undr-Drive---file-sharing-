@@ -62,7 +62,7 @@ export async function POST(req: NextRequest) {
         const reply=parseSseOrText(await response.text());
         if(reply)return NextResponse.json({reply});
       }
-    } catch { /* Return a recoverable error without exposing upstream details. */ }
+    } catch {}
     return NextResponse.json({error:"AI server unavailable"},{status:503});
   }
 

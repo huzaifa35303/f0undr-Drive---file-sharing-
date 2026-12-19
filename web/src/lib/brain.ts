@@ -54,7 +54,6 @@ export function knowledge(data:Snapshot,index:TextIndex){
   function search(q:string,folder:string|null){
     const terms=words(q),concepts=topics(terms);
     const seed=nodes.filter(n=>terms.some(w=>n.tokens.includes(w)));
-    // Expand via terms shared across multiple relevant documents, ignoring ubiquitous terms.
     const related=new Map<string,number>();
     if(seed.length>=2&&seed.length<=25)for(const n of seed)for(const word of n.tokens.slice(0,120)){
       if(word.length>3&&!terms.includes(word))related.set(word,(related.get(word)||0)+1);

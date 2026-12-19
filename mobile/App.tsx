@@ -83,6 +83,7 @@ export default function App() {
     loadItems();
   }, [loadItems]);
 
+  const [appeal,setAppeal]=useState("");
   const [step,setStep]=useState<{ticket:string;setup:boolean}|null>(null);
   const [accountKey,setAccountKey]=useState("");
   const [repeat,setRepeat]=useState("");
@@ -105,6 +106,7 @@ export default function App() {
         body: JSON.stringify(step?{action:"key",key:accountKey,confirmKey:repeat,ticket:step.ticket}:{ action: "login", email, password,human:{id:question?.id,answer} }),
       });
       const data = await res.json();
+      if(data.appealTicket){resetLogin();setReason("");setAppeal(data.appealTicket);Alert.alert("Access restricted",data.error);return;}
       if(res.status===202&&data.ticket){setStep(data);setPassword("");return}
       if (!res.ok) {
         setQuestion(null);setAnswer("");setAccountKey("");setRepeat("");
@@ -186,6 +188,26 @@ export default function App() {
     } else {
       Alert.alert("Saved", `Downloaded to ${download.uri}`);
     }
+  }
+
+  if (appeal) {
+    async function submitAppeal(){
+      setLoading(true);
+      try{
+        const response=await fetch(apiBase+"/api/security",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"appeal",ticket:appeal,reason})});
+        const data=await response.json();
+        Alert.alert("Account review",data.message||data.error);
+        if(response.ok||response.status===401){setAppeal("");setReason("");}
+      }catch{Alert.alert("Could not send request","Check your connection.");}
+      finally{setLoading(false);}
+    }
+    return <SafeAreaView style={{flex:1}}><ScrollView contentContainerStyle={{padding:24,gap:16}}>
+      <Text style={styles.brand}>Request review</Text>
+      <Text>Explain why the admin should restore access. Never share your password or key.</Text>
+      <TextInput multiline maxLength={1000} value={reason} onChangeText={setReason} placeholder="Reason for review" style={styles.input}/>
+      <Pressable disabled={loading||!reason.trim()} onPress={submitAppeal}><Text style={styles.label}>{loading?"Sending…":"Send to admin"}</Text></Pressable>
+      <Pressable disabled={loading} onPress={()=>{setAppeal("");setReason("");}}><Text>Back to sign in</Text></Pressable>
+    </ScrollView></SafeAreaView>;
   }
 
   if (pendingToken) {

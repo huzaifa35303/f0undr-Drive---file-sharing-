@@ -43,7 +43,8 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
+      <head><script dangerouslySetInnerHTML={{__html:'try{document.documentElement.dataset.theme=localStorage.getItem("drive-theme")||"system"}catch{}'}}/></head>
       <body className="min-h-screen bg-[var(--bg)] text-[var(--ink)]">
         {children}
         <CookieBanner />

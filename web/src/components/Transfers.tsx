@@ -57,7 +57,8 @@ async function send(job:Job, update:()=>void):Promise<void> {
     const {uploadUrl,...slot}=plan.uploads[0];
     await transfer(uploadUrl,file,0,"PUT",slot.mimeType);
     saving();
-    await post("/api/files/complete",{ownerId:plan.ownerId,items:[slot]});
+    const sha256=crypto.subtle && file.size<=64*MB ? Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",await file.arrayBuffer())),n=>n.toString(16).padStart(2,"0")).join("") : undefined;
+    await post("/api/files/complete",{ownerId:plan.ownerId,items:[{...slot,sha256}]});
   }else{
     const form=new FormData();
     form.append("files",file);

@@ -1,3 +1,4 @@
+import {recordUpload} from "@/lib/drive";
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
@@ -71,6 +72,7 @@ export async function storeFiles(user:{id:string},formData: FormData, fileKey?:s
         [fileId, targetOwnerId, targetFolderId, safeName, mimeType, sizeBytes, storageKey, sha256, now, now]
       );
 
+      await recordUpload(targetOwnerId,fileId,safeName,targetFolderId,sha256,sizeBytes);
       await logActivity(user.id, "upload", "file", fileId, safeName, `${sizeBytes} bytes`);
       await logSystemEvent(user.id, "file_upload", `Uploaded ${safeName} (${sizeBytes} bytes)`);
       const row = await db.queryOne("SELECT *, 'owner' as access_role FROM files WHERE id = ?", [fileId]);

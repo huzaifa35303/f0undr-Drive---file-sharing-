@@ -1,3 +1,4 @@
+import {recordUpload} from "@/lib/drive";
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { getRequestUser } from "@/lib/auth";
@@ -65,6 +66,7 @@ export async function POST(req: NextRequest) {
       ]
     );
 
+    await recordUpload(targetOwnerId,item.fileId,item.name,item.targetFolderId,item.sha256??"",item.sizeBytes);
     await logActivity(user.id, "upload", "file", item.fileId, item.name, `${item.sizeBytes} bytes`);
     await logSystemEvent(user.id, "file_upload", `Uploaded ${item.name} (${item.sizeBytes} bytes)`);
     const row = await db.queryOne("SELECT *, 'owner' as access_role FROM files WHERE id = ?", [item.fileId]);

@@ -1,5 +1,7 @@
 "use client";
 
+import { ScanSuccess } from "./DriveLoaders";
+import {ReviewForm} from "./Security";
 import React, { useState } from "react";
 import Link from "next/link";
 import { ArrowRight, Lock, Mail, ShieldCheck, User } from "lucide-react";
@@ -27,7 +29,9 @@ export function AuthScreen({ hasUsers, onAuthenticated }: AuthScreenProps) {
   const [human,setHuman]=useState<Proof|null>(null);
   const [revision,setRevision]=useState(0);
   const creating=mode==="register"||step?.setup;
+  const [appeal,setAppeal]=useState("");
   function restart(){
+    setAppeal("");
     setStep(null);setPassword("");setAccountKey("");setRepeat("");setVerified(false);
     setHuman(null);setRevision(n=>n+1);setError(null);
   }
@@ -61,6 +65,7 @@ export function AuthScreen({ hasUsers, onAuthenticated }: AuthScreenProps) {
       if(res.status===202&&data.ticket){
         setStep({ticket:data.ticket,setup:data.setup});setPassword("");setHuman(null);return;
       }
+      if(data.appealTicket){restart();setAppeal(data.appealTicket);setError(data.error);return;}
       if (!res.ok) {
         if(data.restart)restart();
         else if(!step){setHuman(null);setRevision(n=>n+1)}
@@ -72,7 +77,7 @@ export function AuthScreen({ hasUsers, onAuthenticated }: AuthScreenProps) {
       const listing=data.user.storageChosen ? fetch("/api/items?section=my-drive",{cache:"no-store",signal:AbortSignal.timeout(15000)}).catch(()=>null) : undefined;
       setVerified(true);
       if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-        await new Promise(resolve => window.setTimeout(resolve, 620));
+        await new Promise(resolve => window.setTimeout(resolve, 990));
       }
       onAuthenticated(data.user, data.usage,listing);
     } catch {
@@ -90,7 +95,7 @@ export function AuthScreen({ hasUsers, onAuthenticated }: AuthScreenProps) {
       {verified && (
         <div role="status" aria-live="polite" className="fixed inset-0 z-50 grid place-items-center bg-[var(--bg)] p-6 text-center">
           <div className="grid justify-items-center gap-5">
-            <AuthMark key={verified ? "success" : "checking"} state={verified ? "success" : "checking"} />
+            <ScanSuccess/>
             <p className="text-lg font-semibold tracking-tight">
               {verified ? (creating ? "Account key saved" : "Correct key · Signed in")
                 : (mode === "login" ? "Verifying your sign-in…" : "Creating your account…")}
@@ -104,29 +109,29 @@ export function AuthScreen({ hasUsers, onAuthenticated }: AuthScreenProps) {
             <img src="/icon.svg" width="40" height="40" alt="" />
             <div>
               <span className="text-xl font-semibold tracking-tight text-[var(--ink)] block">f0undr Drive</span>
-              <span className="text-xs text-[var(--ink-muted)]">by f0undr Team (f0undr)</span>
+              <span className="text-xs text-[var(--ink-muted)]">by f0undr Team</span>
             </div>
           </div>
 
           <div className="my-12 max-w-md">
             <h1 className="text-3xl lg:text-4xl font-semibold tracking-tight text-[var(--ink)] leading-tight">
-              Private file storage and sharing, built by f0undr Team.
+              Keep your files private. Choose who gets access.
             </h1>
             <p className="mt-4 text-base text-[var(--ink-muted)] leading-relaxed">
-              Upload files, nested folders, documents, spreadsheets, PDFs, and archives. Share via direct user permissions or password-protected links, and ask f0undr AI about your workspace.
+              Upload entire folders, find documents with f0undr AI, and share files with specific people or through password-protected links.
             </p>
 
             <div className="mt-8 grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
               <div className="p-4 rounded-xl bg-[var(--bg)] border border-[var(--line)]">
-                <div className="font-medium text-[var(--ink)]">Data Minimization</div>
+                <div className="font-medium text-[var(--ink)]">Account privacy</div>
                 <p className="mt-1 text-[var(--ink-muted)]">
-                  Only essential account details collected. Zero third-party ad SDKs or trackers.
+                  We collect essential account details and use no third-party ad trackers.
                 </p>
               </div>
               <div className="p-4 rounded-xl bg-[var(--bg)] border border-[var(--line)]">
-                <div className="font-medium text-[var(--ink)]">You Own Your Files</div>
+                <div className="font-medium text-[var(--ink)]">Your files belong to you</div>
                 <p className="mt-1 text-[var(--ink-muted)]">
-                  Full ownership of uploaded content, transparent quotas, and instant account deletion.
+                  Check your storage limit or delete your account in settings.
                 </p>
               </div>
             </div>
@@ -143,7 +148,7 @@ export function AuthScreen({ hasUsers, onAuthenticated }: AuthScreenProps) {
               <div className="mb-5 p-3.5 rounded-xl bg-[var(--accent-soft)] border border-[var(--accent)]/25 text-xs text-[var(--ink)] flex items-start gap-2.5">
                 <ShieldCheck className="w-4 h-4 text-[var(--accent)] shrink-0 mt-0.5" aria-hidden="true" />
                 <span>
-                  <strong>Initial Workspace Setup:</strong> Create the first account below to become the f0undr Drive Administrator.
+                  The first account you create becomes the Drive administrator.
                 </span>
               </div>
             )}
@@ -183,7 +188,7 @@ export function AuthScreen({ hasUsers, onAuthenticated }: AuthScreenProps) {
               </button>
             </div>
 
-            <form onSubmit={handleSubmit} className="space-y-4" aria-busy={loading}>
+            {appeal?<div className="space-y-4"><p role="alert">{error}</p><ReviewForm ticket={appeal} done={restart}/></div>:<form onSubmit={handleSubmit} className="space-y-4" aria-busy={loading}>
               {!step && <>
               {mode === "register" && (
                 <div>
@@ -299,7 +304,7 @@ export function AuthScreen({ hasUsers, onAuthenticated }: AuthScreenProps) {
               </>}
               {(step||mode==="register")&&<section className="space-y-3 fd-key-step">
                 <h2 className="font-semibold">{creating?"Create your account key":"Enter your account key"}</h2>
-                <p className="text-xs text-[var(--ink-muted)]">{creating?"Use 12–128 characters, different from your password. Save this key in a password manager. You’ll need it every time you sign in. There is no self-service recovery.":"Your password was accepted. Enter the separate key for "+email+" to finish signing in."}</p>
+                <p className="text-xs text-[var(--ink-muted)]">{creating?"Use 12–128 characters, different from your password. Save this key in a password manager. You’ll need it every time you sign in. You can change it after seven days. There is no self-service recovery.":"Your password was accepted. Enter the separate key for "+email+". Three incorrect attempts lock your account for review."}</p>
                 <label className="block text-sm">Account key
                   <input autoFocus={!!step} autoComplete={creating?"new-password":"off"} required type="password" minLength={creating?12:1} maxLength={128} value={accountKey} onChange={e=>{setAccountKey(e.target.value);setError(null)}} className="mt-1 block w-full rounded-lg border border-[var(--line)] px-3 py-2.5"/>
                 </label>
@@ -333,7 +338,7 @@ export function AuthScreen({ hasUsers, onAuthenticated }: AuthScreenProps) {
                   </>
                 )}
               </button>
-            </form>
+            </form>}
           </div>
         </div>
       </div>

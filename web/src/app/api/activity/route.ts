@@ -9,7 +9,12 @@ export async function GET(req: NextRequest) {
   const db = await getDb();
   if (req.nextUrl.searchParams.get("links") === "1") {
     const logs = await db.queryAll("SELECT id, action, resource_name FROM activity_logs WHERE user_id = ? AND action IN ('link_opened','link_download') ORDER BY created_at DESC LIMIT 1",[user.id]);
-    return NextResponse.json({logs});
+    const events=await db.queryAll(`SELECT id,message,created_at FROM system_logs
+      WHERE user_id=? AND event IN ('login','storage','duplicate','key_changed','incorrect_key','access_decision','device_removed','version')
+      UNION ALL SELECT id,action || ' · ' || resource_name AS message,created_at FROM activity_logs
+      WHERE user_id=? AND action IN ('link_opened','link_download','organize','share')
+      ORDER BY created_at DESC LIMIT 30`,[user.id,user.id]);
+    return NextResponse.json({logs,events});
   }
   const logs = await db.queryAll(
     `SELECT id, action, resource_type, resource_id, resource_name, details, created_at

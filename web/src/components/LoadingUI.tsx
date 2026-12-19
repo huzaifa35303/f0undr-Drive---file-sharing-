@@ -1,7 +1,7 @@
+import { DriveProgress } from "./DriveLoaders";
 import React from "react";
 
 
-// Authentication runs alongside the intro. Only start the exit once both are ready.
 export function useSplashPhase(pending: boolean) {
   const [introDone, setIntroDone] = React.useState(false);
   const [done, setDone] = React.useState(false);
@@ -28,7 +28,7 @@ export function useSplashPhase(pending: boolean) {
 export function BrandedSplashLoader({
   closing = false,
   title = "f0undr Drive",
-  subtitle = "Preparing your workspace...",
+  subtitle = "Opening Drive…",
 }: {
   closing?: boolean;
   title?: string;
@@ -42,6 +42,7 @@ export function BrandedSplashLoader({
     >
       <div className="fd-intro" data-closing={closing}>
         <div className="fd-brand-tile">
+          <span aria-hidden="true" className="fd-halo"/>
           <svg aria-hidden="true" className="fd-brand-mark" width="76" height="76" viewBox="0 0 64 64" fill="none">
   <defs>
     <linearGradient id="fd-bg" x1="8" y1="6" x2="56" y2="58" gradientUnits="userSpaceOnUse">
@@ -54,6 +55,14 @@ export function BrandedSplashLoader({
     </linearGradient>
   </defs>
   <rect width="64" height="64" rx="16" fill="url(#fd-bg)"/>
+  <path d="M15 22Q15 17 20 17H28L34 21H44Q49 21 49 26V42H15Z" fill="#A6C9FF"/>
+  <g className="fd-paper">
+    <rect x="19" y="21" width="24" height="18" rx="2" fill="#B7DBFF"/>
+  </g>
+  <g className="fd-paper fd-paper-last">
+    <rect x="21" y="21" width="23" height="18" rx="2" fill="white" stroke="#B7D6FF"/>
+    <path d="M25 25H39M25 29H34" stroke="#629CEB" strokeWidth="1.5" strokeLinecap="round"/>
+  </g>
   <path className="fd-brand-folder" d="M15 21.5C15 19.0147 17.0147 17 19.5 17H27.8C29.07 17 30.28 17.53 31.14 18.47L33.5 21H44.5C46.9853 21 49 23.0147 49 25.5V42.5C49 44.9853 46.9853 47 44.5 47H19.5C17.0147 47 15 44.9853 15 42.5V21.5Z" fill="url(#fd-fold)"/>
   <g className="fd-brand-arrow"><path d="M26 35.5L32 29.5L38 35.5" stroke="#0F52BA" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round"/>
   <path d="M32 30.5V41" stroke="#0F52BA" strokeWidth="3.2" strokeLinecap="round"/>
@@ -61,8 +70,8 @@ export function BrandedSplashLoader({
 
         </div>
         <h1 className="mt-5 text-2xl font-semibold tracking-tight text-[var(--ink)]">{title}</h1>
+        <div className="mt-4"><DriveProgress/></div>
         <p className="mt-2 text-sm text-[var(--ink-muted)]">{subtitle}</p>
-        <div className="fd-intro-track" aria-hidden="true"><div /></div>
       </div>
     </div>
   );

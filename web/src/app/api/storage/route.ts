@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
 import { getRequestUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
-import { getUserStorageUsage } from "@/lib/drive";
+import { getUserStorageUsage, logSystemEvent } from "@/lib/drive";
 
 const GB = 1024 ** 3;
 const fail = (error: string, status = 400) => Response.json({ error }, { status });
@@ -20,7 +20,17 @@ async function storage(req: NextRequest) {
   if (!row) return fail("Account not found.", 404);
   const previous = JSON.parse(row.storage_choice ?? "null");
   const result = async (choice: unknown) => Response.json({choice, usage: await getUserStorageUsage(id)});
-  if (req.method === "GET") return result(previous);
+  if (req.method === "GET") {
+    const history=await db.queryAll<{payload:string}>("SELECT payload FROM storage_history WHERE user_id=? ORDER BY created_at DESC LIMIT 50",[id]);
+    const groups=await db.queryAll<{category:string;bytes:number}>(`SELECT CASE
+      WHEN trashed_at IS NOT NULL THEN 'Trash'
+      WHEN mime_type LIKE 'image/%' THEN 'Images'
+      WHEN mime_type LIKE 'video/%' THEN 'Video'
+      WHEN mime_type LIKE 'audio/%' THEN 'Audio'
+      WHEN mime_type LIKE 'text/%' OR mime_type LIKE '%pdf%' OR mime_type LIKE '%office%' THEN 'Documents'
+      ELSE 'Other' END AS category, SUM(size_bytes) AS bytes FROM files WHERE owner_id=? GROUP BY 1 ORDER BY 2 DESC`,[id]);
+    return Response.json({usage:await getUserStorageUsage(id),choice:previous,history:history.map(r=>JSON.parse(r.payload)),groups});
+  }
 
   const reason = typeof body?.reason === "string" ? body.reason.trim() : "";
   const gb = review ? previous?.gb : body?.gb;
@@ -50,6 +60,8 @@ async function storage(req: NextRequest) {
     [JSON.stringify(choice), quota, id, row.storage_choice ?? "", id,
       review && body.status === "rejected" ? Number.MAX_SAFE_INTEGER : gb * GB]);
   if (!updated) return fail("Check that your files fit this plan, including Trash, then refresh and try again.", 409);
+  if(previous)await db.execute("INSERT INTO storage_history (id,user_id,payload,created_at) VALUES (?,?,?,?)",[crypto.randomUUID(),id,row.storage_choice,now]);
+  await logSystemEvent(id,"storage","Storage · "+gb+" GB "+choice.status+(review?" · "+reason:""));
   return result(choice);
 }
 

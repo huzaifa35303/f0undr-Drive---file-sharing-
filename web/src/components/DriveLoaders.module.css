@@ -1,0 +1,121 @@
+/*
+From Uiverse.io by satyamchaudharydev - https://uiverse.io/satyamchaudharydev/red-cow-21
+MIT License, Copyright (c) satyamchaudharydev (satyam)
+*/
+.progress {
+  display: block;
+  --height-of-loader: 4px;
+  --loader-color: #0071e2;
+  width: 130px;
+  height: var(--height-of-loader);
+  border-radius: 30px;
+  background-color: rgba(0,0,0,0.2);
+  position: relative;
+}
+.progress::before {
+  content: "";
+  position: absolute;
+  background: var(--loader-color);
+  top: 0;
+  left: 0;
+  width: 0%;
+  height: 100%;
+  border-radius: 30px;
+  animation: moving 1s ease-in-out infinite;
+}
+@keyframes moving {
+  50% { width: 100%; }
+  100% { width: 0; right: 0; left: unset; }
+}
+
+/*
+From Uiverse.io by kat_2522 - https://uiverse.io/kat_2522/rude-robin-51
+MIT License, Copyright (c) kat_2522 (kat)
+*/
+.scan {
+  max-width: fit-content;
+  color: rgb(242, 255, 240);
+  font-size: 50px;
+  font-family: Mine, serif;
+  position: relative;
+  font-style: italic;
+  font-weight: 600;
+  line-height: 60px;
+}
+.scan span {
+  display: inline-block;
+  animation: cut 2s infinite;
+  transition: 1s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+}
+.scan:hover { color: #fcffdf; }
+.scan::after, .scan::before {
+  position: absolute;
+  content: "";
+  width: 100%;
+  border-radius: 4px;
+  top: 0px;
+  animation: scan 2s infinite;
+  left: 0;
+  transition: 1s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+}
+.scan::after {
+  height: 6px;
+  background-color: #ff828291;
+  filter: blur(10px);
+  z-index: 0;
+}
+.scan::before {
+  height: 5px;
+  background-color: #ff8282;
+  z-index: 1;
+  filter: opacity(0.9);
+}
+@keyframes scan {
+  0%, 50% { top: 0px; }
+  25%, 75% { top: 54px; }
+}
+@keyframes cut {
+  0%, 75% { clip-path: inset(0 0 0 0); }
+  25% { clip-path: inset(100% 0 0 0); }
+  50% { clip-path: inset(0 0 100% 0); }
+}
+
+.frame, .code, .seal { transform-origin: 90px 90px; }
+.frame { animation: corners 960ms ease-in-out both; }
+.code { animation: shrink 960ms ease-in-out both; }
+.ink { animation: reveal 960ms ease-in-out both; }
+.line { animation: sweep 960ms ease-in-out both; }
+.seal { animation: turn 960ms ease-out both; }
+.tick { animation: draw 960ms ease-out both; }
+@keyframes corners {
+  0%, 44% { stroke-dasharray: 49 1; }
+  61%, 76% { stroke-dasharray: 20 60; transform: rotate(0); opacity: 1; }
+  96%, 100% { transform: rotate(-25deg) scale(.91); opacity: 0; }
+}
+@keyframes shrink {
+  0%, 45% { transform: scale(1); opacity: 1; }
+  64%, 100% { transform: scale(.025); opacity: 0; }
+}
+@keyframes reveal {
+  0%, 15% { clip-path: inset(0 0 100% 0); }
+  46%, 100% { clip-path: inset(0); }
+}
+@keyframes sweep {
+  0%, 14% { transform: translateY(0); }
+  53%, 84% { transform: translateY(153px); opacity: 1; }
+  100% { transform: translateY(153px); opacity: 0; }
+}
+@keyframes turn {
+  0%, 76% { transform: rotate(-85deg) scale(.78); opacity: 0; }
+  88% { opacity: 1; }
+  100% { transform: rotate(0) scale(1); opacity: 1; }
+}
+@keyframes draw {
+  0%, 78% { stroke-dashoffset: 1; }
+  96%, 100% { stroke-dashoffset: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .progress::before, .scan span, .scan::before, .scan::after, .frame, .code, .line, .ink, .seal, .tick { animation: none; }
+  .frame, .code, .line, .scan::before, .scan::after { display: none; }
+  .progress::before { width: 100%; }
+}

@@ -1,5 +1,7 @@
 "use client";
 
+import {DescriptionButton,DescriptionDialog,DescriptionItem} from "./Description";
+import {Notifications,Notice,LabelDot,FileOptions} from "./WorkspaceExtras";
 import { DriveTools } from "./DriveTools";
 import { useTransfers } from "./Transfers";
 import React, { useCallback, useEffect, useRef, useState } from "react";
@@ -134,6 +136,11 @@ function FileTypeIcon({ mime, name }: { mime: string; name: string }) {
 export function DriveWorkspace({ user, initialUsage, initialListing, onLogout, onUserDeleted }: DriveWorkspaceProps) {
   const [section, setSection] = useState<Section>("my-drive");
   const [currentFolderId, setCurrentFolderId] = useState<string | null>(null);
+  const [editingNote,setEditingNote]=useState<{item:DescriptionItem;type:"file"|"folder"}|null>(null);
+  function noteButton(item:DescriptionItem,type:"file"|"folder"){
+    if(section==="trash"||item.owner_id!==user.id)return null;
+    return <DescriptionButton item={item} onOpen={()=>setEditingNote({item,type})}/>;
+  }
   const [folders, setFolders] = useState<DriveFolder[]>([]);
   const [files, setFiles] = useState<DriveFile[]>([]);
   const [breadcrumbs, setBreadcrumbs] = useState<Array<{ id: string; name: string }>>([]);
@@ -152,6 +159,7 @@ export function DriveWorkspace({ user, initialUsage, initialListing, onLogout, o
   const [shareTarget, setShareTarget] = useState<{ type: "file" | "folder"; id: string; name: string; expiry?:string } | null>(null);
   const [organizeRequest,setOrganizeRequest]=useState(0);
   const [aiOpen, setAiOpen] = useState(false);
+  const [events,setEvents]=useState<Notice[]>([]);
   const [accountOpen, setAccountOpen] = useState(false);
   const [newFolderOpen, setNewFolderOpen] = useState(false);
   const [newFolderName, setNewFolderName] = useState("");
@@ -179,9 +187,11 @@ export function DriveWorkspace({ user, initialUsage, initialListing, onLogout, o
     async function checkLinks() {
       try {
         const response = await fetch("/api/activity?links=1", {cache:"no-store"});
+        if(response.status===401&&!stopped){location.reload();return;}
         if (!response.ok || stopped) return;
-        const {logs} = await response.json();
+        const {logs,events} = await response.json();
         if (stopped) return;
+        setEvents(events??[]);
         const event = logs?.[0];
         if (last !== undefined && event && event.id !== last) {
           showToast(event.action === "link_opened" ? "A public link was opened. See Activity." : "Download requested for " + event.resource_name);
@@ -191,10 +201,10 @@ export function DriveWorkspace({ user, initialUsage, initialListing, onLogout, o
           }
         }
         last = event?.id ?? "";
-      } catch { /* Retry on the next poll. */ }
+      } catch {}
     }
     const initial = setTimeout(checkLinks, 1200);
-    const timer = setInterval(checkLinks, 30000);
+    const timer = setInterval(checkLinks, 12000);
     return () => { stopped = true; clearTimeout(initial); clearInterval(timer); };
   }, [user.id, section]);
 
@@ -455,7 +465,7 @@ export function DriveWorkspace({ user, initialUsage, initialListing, onLogout, o
               </div>
               <div>
                 <span className="font-semibold text-base tracking-tight block leading-none">f0undr Drive</span>
-                <span className="text-[11px] text-[var(--ink-muted)]">by f0undr Team</span>
+                <span className="text-xs text-[var(--ink-muted)]">by f0undr Team</span>
               </div>
             </div>
             <button
@@ -565,7 +575,7 @@ export function DriveWorkspace({ user, initialUsage, initialListing, onLogout, o
           <div className="px-2">
             <div className="flex items-center justify-between text-xs font-medium text-[var(--ink)] mb-1.5">
               <button onClick={()=>setAccountOpen(true)} className="text-[var(--accent)] hover:underline">Manage storage</button>
-              <span>{quotaPct}%</span>
+              <span className="tabular-nums">{quotaPct}%</span>
             </div>
             <div className="h-2 rounded-full bg-[var(--surface-muted)] overflow-hidden">
               <div
@@ -581,7 +591,7 @@ export function DriveWorkspace({ user, initialUsage, initialListing, onLogout, o
           <div className="p-2.5 rounded-xl bg-[var(--bg)] border border-[var(--line)] flex items-center justify-between gap-2">
             <div className="min-w-0">
               <div className="text-xs font-semibold text-[var(--ink)] truncate">{user.name}</div>
-              <div className="text-[11px] text-[var(--ink-muted)] truncate">{user.email}</div>
+              <div className="text-xs text-[var(--ink-muted)] truncate">{user.email}</div>
             </div>
             <div className="flex items-center gap-1 shrink-0">
               <button
@@ -629,13 +639,14 @@ export function DriveWorkspace({ user, initialUsage, initialListing, onLogout, o
                 type="search"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search files and folders..."
+                placeholder="Search names and descriptions"
                 className="w-full pl-9 pr-3 py-2 text-sm rounded-lg bg-[var(--bg)] border border-[var(--line)] focus:bg-[var(--surface)]"
               />
             </div>
           </div>
 
           <div className="flex items-center gap-2">
+            <Notifications events={events} userId={user.id}/>
             <button
               type="button"
               onClick={() => setAiOpen(true)}
@@ -678,7 +689,7 @@ export function DriveWorkspace({ user, initialUsage, initialListing, onLogout, o
         </header>
 
         <main className="flex-1 p-4 sm:p-6 max-w-7xl w-full mx-auto">
-          {loadedView===viewKey && section==="my-drive" && !searchQuery && <DriveTools organizeRequest={organizeRequest} clearRequest={()=>setOrganizeRequest(0)} key={currentFolderId||"root"} files={files} folderId={currentFolderId} preview={setPreviewFile} refresh={fetchItems}/> }
+          {loadedView===viewKey && section==="my-drive" && !searchQuery && <><FileOptions files={files} folders={folders} refresh={fetchItems} restore={file=>enqueue([{file,relativePath:file.name}],currentFolderId)}/><DriveTools organizeRequest={organizeRequest} clearRequest={()=>setOrganizeRequest(0)} key={currentFolderId||"root"} files={files} folderId={currentFolderId} preview={setPreviewFile} refresh={fetchItems}/></> }
           <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
             <div className="flex items-center flex-wrap gap-1.5 text-sm">
               <button
@@ -847,7 +858,7 @@ export function DriveWorkspace({ user, initialUsage, initialListing, onLogout, o
                     {folders.map((folder) => (
                       <div
                         key={folder.id}
-                        className="group bg-[var(--surface)] border border-[var(--line)] hover:border-[var(--accent)]/50 rounded-xl p-3.5 flex items-center justify-between gap-2 transition-colors"
+                        className="group bg-[var(--surface)] border border-[var(--line)] hover:border-[var(--accent)]/50 rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-2 min-w-0 transition-colors"
                       >
                         <button
                           type="button"
@@ -861,9 +872,9 @@ export function DriveWorkspace({ user, initialUsage, initialListing, onLogout, o
                         >
                           <Folder className="w-5 h-5 text-[var(--accent)] shrink-0 fill-[var(--accent-soft)]" aria-hidden="true" />
                           <div className="min-w-0">
-                            <div className="text-sm font-medium text-[var(--ink)] truncate">{folder.name}</div>
+                            <div className="text-sm font-medium text-[var(--ink)] truncate"><LabelDot color={folder.color}/>{folder.name}</div>
                             {folder.shared_by_name && (
-                              <div className="text-[11px] text-[var(--ink-muted)] truncate">
+                              <div className="text-xs text-[var(--ink-muted)] truncate">
                                 From {folder.shared_by_name}
                               </div>
                             )}
@@ -943,6 +954,7 @@ export function DriveWorkspace({ user, initialUsage, initialListing, onLogout, o
                             </>
                           )}
                         </div>
+                        {noteButton(folder,"folder")}
                       </div>
                     ))}
                   </div>
@@ -956,12 +968,12 @@ export function DriveWorkspace({ user, initialUsage, initialListing, onLogout, o
                     {files.map((file) => (
                       <div
                         key={file.id}
-                        className="bg-[var(--surface)] border border-[var(--line)] hover:border-[var(--accent)]/50 rounded-xl p-3.5 flex flex-col justify-between gap-3 transition-colors"
+                        className="bg-[var(--surface)] border border-[var(--line)] hover:border-[var(--accent)]/50 rounded-xl p-3.5 flex flex-col min-w-0 gap-2 transition-colors"
                       >
                         <button
                           type="button"
                           onClick={() => setPreviewFile(file)}
-                          className="text-left group"
+                          className="text-left group min-w-0"
                         >
                           <div className="h-24 rounded-lg bg-[var(--bg)] border border-[var(--line)] flex items-center justify-center overflow-hidden mb-3">
                             {file.mime_type.startsWith("image/") ? (
@@ -975,7 +987,7 @@ export function DriveWorkspace({ user, initialUsage, initialListing, onLogout, o
                             )}
                           </div>
                           <div className="text-sm font-medium text-[var(--ink)] truncate group-hover:text-[var(--accent)]">
-                            {file.name}
+                            <LabelDot color={file.color}/>{file.name}
                           </div>
                           <div className="mt-0.5 text-xs text-[var(--ink-muted)] flex items-center justify-between">
                             <span>{formatBytes(file.size_bytes)}</span>
@@ -983,7 +995,8 @@ export function DriveWorkspace({ user, initialUsage, initialListing, onLogout, o
                           </div>
                         </button>
 
-                        <div className="pt-2 border-t border-[var(--line)] flex items-center justify-between">
+                        {noteButton(file,"file")}
+                        <div className="mt-auto pt-2 border-t border-[var(--line)] flex flex-wrap gap-1 items-center justify-between">
                           {section === "trash" ? (
                             <div className="flex items-center gap-2 w-full justify-end">
                               <button
@@ -1106,8 +1119,9 @@ export function DriveWorkspace({ user, initialUsage, initialListing, onLogout, o
                           className="flex items-center gap-2.5 font-medium text-[var(--ink)] hover:text-[var(--accent)]"
                         >
                           <Folder className="w-4 h-4 text-[var(--accent)] fill-[var(--accent-soft)]" aria-hidden="true" />
-                          <span>{folder.name}</span>
+                          <span><LabelDot color={folder.color}/>{folder.name}</span>
                         </button>
+                        <div className="max-w-xs sm:max-w-md">{noteButton(folder,"folder")}</div>
                       </td>
                       <td className="py-2.5 px-4 text-xs text-[var(--ink-muted)] hidden sm:table-cell">Folder</td>
                       <td className="py-2.5 px-4 text-xs text-[var(--ink-muted)] hidden md:table-cell">
@@ -1167,8 +1181,9 @@ export function DriveWorkspace({ user, initialUsage, initialListing, onLogout, o
                           className="flex items-center gap-2.5 font-medium text-[var(--ink)] hover:text-[var(--accent)]"
                         >
                           <FileTypeIcon mime={file.mime_type} name={file.name} />
-                          <span className="truncate max-w-xs sm:max-w-md">{file.name}</span>
+                          <span className="truncate max-w-xs sm:max-w-md"><LabelDot color={file.color}/>{file.name}</span>
                         </button>
+                        <div className="max-w-xs sm:max-w-md">{noteButton(file,"file")}</div>
                       </td>
                       <td className="py-2.5 px-4 text-xs text-[var(--ink-muted)] hidden sm:table-cell">
                         {formatBytes(file.size_bytes)}
@@ -1276,6 +1291,11 @@ export function DriveWorkspace({ user, initialUsage, initialListing, onLogout, o
         </div>
       )}
 
+      {editingNote&&<DescriptionDialog {...editingNote} close={()=>setEditingNote(null)} saved={()=>{
+        setEditingNote(null);
+        showToast("Description updated.");
+        void fetchItems();
+      }}/>}
       {renameTarget && (
         <div
           className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"

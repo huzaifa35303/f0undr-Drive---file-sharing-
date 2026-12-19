@@ -1,3 +1,4 @@
+import { ScanLoader } from "./DriveLoaders";
 import {useEffect,useRef,useState} from "react";
 import {FolderInput,Search} from "lucide-react";
 import type {DriveFile} from "@/lib/format";
@@ -44,7 +45,7 @@ export function DriveTools({files,folderId,preview,refresh,organizeRequest,clear
     setNotice((ctrl.signal.aborted?"Stopped":"Search complete")+" · "+count+" checked · "+skipped+" skipped or unreadable");
     setWorking(false);
   }
-  async function organize(){
+  async function organize(auto=false){
     const rows=files.filter(f=>f.access_role==="owner").slice(0,40).map(suggest);
     setWorking(true);setNotice("Preparing suggestions…");
     try{
@@ -62,12 +63,15 @@ export function DriveTools({files,folderId,preview,refresh,organizeRequest,clear
       if(!changed)throw Error();
       setNotice("AI suggestions for "+changed+" files. Review before moving.");
     }catch{setNotice("AI unavailable. Showing local filename and type suggestions.")}
-    finally{setPlans(rows);setWorking(false)}
+    if(auto){
+      rows.forEach(row=>{row.name=row.file.name});
+      await apply(rows);
+    }else{setPlans(rows);setWorking(false)}
   }
-  async function apply(){
+  async function apply(rows=plans){
     setWorking(true);
     try{
-      const items=plans.filter(p=>p.checked).map(p=>({id:p.file.id,updated:p.file.updated_at,name:p.name,category:p.category}));
+      const items=rows.filter(p=>p.checked).map(p=>({id:p.file.id,updated:p.file.updated_at,name:p.name,category:p.category}));
       const response=await fetch("/api/organize",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({folderId,items})});
       const result=await response.json();
       setNotice(result.error||("Moved "+result.moved+" files. Skipped "+(items.length-result.moved)+" changed files."));
@@ -85,10 +89,12 @@ export function DriveTools({files,folderId,preview,refresh,organizeRequest,clear
           <input className={input+" flex-1"} aria-label="Search contents" disabled={working} value={query} onChange={e=>setQuery(e.target.value)} placeholder="Words inside files"/>
           {working?<button type="button" onClick={()=>controller.current?.abort()}>Stop</button>:<button disabled={!query.trim()}>Search</button>}
         </form>
+        {working&&<ScanLoader/>}
         {hits.map(({file,snippet})=><button key={file.id} className="block text-left break-all" onClick={()=>preview(file)}><strong>{file.name}</strong><br/>{snippet}</button>)}
       </>:<>
         <p>Suggest new names and fresh subfolders for up to 40 owned files here. Filenames go to f0undr AI. File contents stay private.</p>
-        {!plans.length&&<button className={input} disabled={working||!files.some(f=>f.access_role==="owner")} onClick={organize}>Preview changes</button>}
+        {!plans.length&&<button className={input} disabled={working||!files.some(f=>f.access_role==="owner")} onClick={()=>organize()}>Preview changes</button>}
+        {!plans.length&&<button className={input+" ml-2"} disabled={working||!files.some(f=>f.access_role==="owner")} onClick={()=>{if(confirm("Move up to 40 files into new subfolders now? File names stay unchanged. If AI is unavailable, Drive will group by file type."))void organize(true)}}>Auto-organize</button>}
         {plans.map((p,i)=>{
           const change=(patch:Partial<Plan>)=>setPlans(prev=>prev.map((row,j)=>j===i?{...row,...patch}:row));
           return <div key={p.file.id} className="grid sm:grid-cols-3 gap-2">
@@ -97,7 +103,7 @@ export function DriveTools({files,folderId,preview,refresh,organizeRequest,clear
             <input className={input} aria-label="New filename" value={p.name} onChange={e=>change({name:e.target.value})}/>
           </div>
         })}
-        {plans.length>0&&<button className={input} disabled={working||!plans.some(p=>p.checked)} onClick={apply}>Move selected files</button>}
+        {plans.length>0&&<button className={input} disabled={working||!plans.some(p=>p.checked)} onClick={()=>apply()}>Move selected files</button>}
       </>}
       <p role="status" className="text-xs text-[var(--ink-muted)] break-words">{notice}</p>
     </div>}

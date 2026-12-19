@@ -9,3 +9,5 @@ dist/
 *.tsbuildinfo
 
 /web/public/search-tools/
+
+/web/next-env.d.ts
