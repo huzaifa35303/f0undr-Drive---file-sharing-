@@ -232,8 +232,8 @@ export function DriveWorkspace({ user, initialUsage, initialListing, onLogout, o
       firstListing.current=undefined;
       const early=url==="/api/items?section=my-drive" ? await prefetched : null;
       if(controller.signal.aborted)return;
-      const res=early?.ok?early:await fetch(url,{signal,cache:"no-store"});
-      if(!res.ok)throw Error("Refresh failed");
+      const res=prefetched&&url==="/api/items?section=my-drive"?early:await fetch(url,{signal,cache:"no-store"});
+      if(!res?.ok)throw Error("Refresh failed");
       const data=await res.json();
       if(request!==latestRequest.current)return;
       if(logs){

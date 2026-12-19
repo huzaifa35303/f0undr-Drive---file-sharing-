@@ -233,8 +233,6 @@ function getSqliteClient(): DbClient {
     }
     const userColumns = db.prepare("PRAGMA table_info(users)").all() as Array<{ name: string }>;
     const colNames = new Set(userColumns.map((c) => c.name));
-    if (!colNames.has("foundr_subject")) db.exec("ALTER TABLE users ADD COLUMN foundr_subject TEXT");
-    db.exec("CREATE UNIQUE INDEX IF NOT EXISTS users_foundr_subject ON users(foundr_subject)");
     if (!colNames.has("account_key_hash")) db.exec("ALTER TABLE users ADD COLUMN account_key_hash TEXT");
     if (!colNames.has("storage_choice")) db.exec("ALTER TABLE users ADD COLUMN storage_choice TEXT");
     if (!colNames.has("role")) db.exec("ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'user'");
@@ -283,8 +281,6 @@ async function getPgClient(): Promise<DbClient> {
     globalForDb.__f0undrDrivePgReady = (async () => {
       const setup = [
         ...SCHEMA_STATEMENTS,
-        "ALTER TABLE users ADD COLUMN IF NOT EXISTS foundr_subject TEXT",
-        "CREATE UNIQUE INDEX IF NOT EXISTS users_foundr_subject ON users(foundr_subject)",
         "ALTER TABLE users ADD COLUMN IF NOT EXISTS account_key_hash TEXT",
         "ALTER TABLE users ADD COLUMN IF NOT EXISTS storage_choice TEXT",
         ...migrations.map(({table,name,type}) => "ALTER TABLE "+table+" ADD COLUMN IF NOT EXISTS "+name+" "+type),

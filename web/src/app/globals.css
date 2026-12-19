@@ -40,13 +40,9 @@
   }
 }
 
-@keyframes fd-shimmer {
-  0% {
-    transform: translateX(-100%);
-  }
-  100% {
-    transform: translateX(100%);
-  }
+@keyframes fd-placeholder {
+  0%, 100% { opacity: .58; }
+  50% { opacity: 1; }
 }
 
 @keyframes fd-dot {
@@ -63,17 +59,13 @@
 }
 
 .fd-skeleton {
-  position: relative;
-  overflow: hidden;
   background-color: var(--surface-muted);
+  background-color: color-mix(in srgb, var(--ink) 8%, var(--surface));
 }
 
-.fd-skeleton::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.7), transparent);
-  animation: fd-shimmer 1.35s ease-in-out infinite;
+.fd-placeholder-icon {
+  color: var(--ink-muted);
+  opacity: .45;
 }
 
 .fd-intro {
@@ -120,15 +112,15 @@
   45% {transform:translateY(-3px)}
 }
 @media (prefers-reduced-motion:no-preference) {
-  .fd-brand-mark {animation:fd-arrive .26s var(--settle) backwards}
-  .fd-paper {--from:-22px;--tilt:-22deg;animation:fd-file-in .32s .02s ease-in-out both}
-  .fd-paper-last {--from:21px;--tilt:18deg;animation-delay:.09s}
-  .fd-brand-folder {animation:fd-pocket .36s .09s ease-in-out}
-  .fd-brand-arrow {animation:fd-lift .20s .33s var(--settle) backwards,fd-loading 1s .84s ease-in-out infinite}
-  .fd-halo {animation:fd-halo .32s .28s ease-out both}
-  .fd-intro h1 {animation:fd-rise .26s .12s var(--settle) backwards}
-  .fd-intro p {animation:fd-rise .24s .78s var(--settle) backwards}
-  .fd-intro[data-closing="true"] {opacity:0;transform:scale(1.04);transition:opacity .14s ease-in,transform .14s ease-in}
+  .fd-brand-mark {animation:fd-arrive .34s var(--settle) backwards}
+  .fd-paper {--from:-22px;--tilt:-22deg;animation:fd-file-in .2s .01s ease-in-out both}
+  .fd-paper-last {--from:21px;--tilt:18deg;animation-delay:.055s}
+  .fd-brand-folder {animation:fd-pocket .24s .05s ease-in-out}
+  .fd-brand-arrow {animation:fd-lift .13s .2s var(--settle) backwards,fd-loading 1s .36s ease-in-out infinite}
+  .fd-halo {animation:fd-halo .2s .18s ease-out both}
+  .fd-intro h1 {animation:fd-rise .2s .05s var(--settle) backwards}
+  .fd-intro p {animation:fd-rise .18s .1s var(--settle) backwards}
+  .fd-intro[data-closing="true"] {opacity:0;transform:scale(1.04);transition:opacity .09s ease-in,transform .09s ease-in}
 }
 
 .fd-typing-dot {
@@ -230,7 +222,11 @@
   .fd-loading-line {animation:fd-reveal .12s .12s backwards}
   .fd-loading-line::before {width:42%;animation:fd-slide 1.15s ease-in-out infinite}
   [role="dialog"] {animation:fd-reveal .14s ease-out}
-  .fd-skeleton {animation:fd-reveal .15s .08s backwards}
+  .fd-skeleton {
+    animation: fd-placeholder 2s ease-in-out infinite;
+    animation-delay: var(--placeholder-delay, 0s);
+  }
+  .fd-placeholder-card { animation: fd-reveal .18s .09s backwards; }
   .fd-media {transition:opacity .18s ease-out}
 }
 @keyframes fd-slide {from{transform:translateX(-100%)} to{transform:translateX(240%)}}

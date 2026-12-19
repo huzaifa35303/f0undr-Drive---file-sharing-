@@ -1,3 +1,4 @@
+import { Folder, FileText } from "lucide-react";
 import { DriveProgress } from "./DriveLoaders";
 import React from "react";
 
@@ -10,7 +11,10 @@ export function useSplashPhase(pending: boolean) {
     const skip = () => { if (motion.matches) setDone(true); };
     skip();
     motion.addEventListener("change", skip);
-    const timer = window.setTimeout(() => setIntroDone(true), 560);
+    const entrance = document.querySelector(".fd-brand-mark")?.getAnimations?.()[0];
+    const elapsed = Number(entrance?.currentTime ?? 0);
+    const remaining = entrance ? Math.max(0, 340 - elapsed) : 0;
+    const timer = window.setTimeout(() => setIntroDone(true), remaining);
     return () => {
       motion.removeEventListener("change", skip);
       window.clearTimeout(timer);
@@ -19,7 +23,7 @@ export function useSplashPhase(pending: boolean) {
   const closing = introDone && !pending;
   React.useEffect(() => {
     if (!closing || done) return;
-    const timer = window.setTimeout(() => setDone(true), 140);
+    const timer = window.setTimeout(() => setDone(true), 90);
     return () => window.clearTimeout(timer);
   }, [closing, done]);
   return pending ? "waiting" : done ? "done" : closing ? "closing" : "waiting";
@@ -102,33 +106,35 @@ export function DriveWorkspaceSkeleton({ viewMode }: { viewMode: "grid" | "list"
   return (
     <div role="status" aria-label="Loading files and folders" className="space-y-6">
       <div>
-        <div className="h-3.5 w-16 rounded fd-skeleton mb-3" />
+        <div className="mb-2.5 text-xs font-medium text-[var(--ink-muted)]">Folders</div>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           {[0, 1, 2, 3].map((i) => (
             <div
               key={i}
-              className="bg-[var(--surface)] border border-[var(--line)] rounded-xl p-3.5 flex items-center gap-3"
+              style={{ "--placeholder-delay": i * 110 + "ms" } as React.CSSProperties}
+              className="fd-placeholder-card bg-[var(--surface)] border border-[var(--line)] rounded-xl p-3.5 flex items-center gap-3"
             >
-              <div className="w-6 h-6 rounded-md fd-skeleton shrink-0" />
-              <div className="h-4 flex-1 rounded fd-skeleton" />
+              <Folder aria-hidden="true" size={20} className="fd-placeholder-icon shrink-0"/>
+              <div style={{width:["46%","62%","52%","38%"][i]}} className="h-2.5 rounded-full fd-skeleton" />
             </div>
           ))}
         </div>
       </div>
 
       <div>
-        <div className="h-3.5 w-14 rounded fd-skeleton mb-3" />
+        <div className="mb-2.5 text-xs font-medium text-[var(--ink-muted)]">Files</div>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           {[0, 1, 2, 3].map((i) => (
             <div
               key={i}
-              className="bg-[var(--surface)] border border-[var(--line)] rounded-xl p-3.5 space-y-3"
+              style={{ "--placeholder-delay": i * 110 + "ms" } as React.CSSProperties}
+              className="fd-placeholder-card bg-[var(--surface)] border border-[var(--line)] rounded-xl p-3.5 space-y-3"
             >
-              <div className="h-24 rounded-lg fd-skeleton" />
-              <div className="h-4 w-3/4 rounded fd-skeleton" />
+              <div className="h-24 rounded-lg bg-[var(--bg)] grid place-items-center"><FileText aria-hidden="true" size={28} strokeWidth={1.4} className="fd-placeholder-icon"/></div>
+              <div style={{width:["66%","48%","72%","56%"][i]}} className="h-3 rounded-full fd-skeleton" />
               <div className="flex justify-between">
-                <div className="h-3 w-12 rounded fd-skeleton" />
-                <div className="h-3 w-14 rounded fd-skeleton" />
+                <div className="h-2 w-12 rounded fd-skeleton" />
+                <div className="h-2 w-14 rounded fd-skeleton" />
               </div>
             </div>
           ))}
