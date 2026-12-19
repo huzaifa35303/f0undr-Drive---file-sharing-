@@ -3,6 +3,7 @@ export interface DriveUser {
   email: string;
   name: string;
   role: "admin" | "user";
+  storageChosen?: boolean;
   storageQuotaBytes: number;
   marketingOptIn?: boolean;
   createdAt: string;

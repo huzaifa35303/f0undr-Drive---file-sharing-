@@ -13,6 +13,7 @@ const error = (message:string,status=400)=>NextResponse.json({error:message},{st
 export async function POST(req: NextRequest) {
   const user = await getRequestUser(req);
   if (!user) return error("Unauthorized",401);
+  if (!user.storageChosen) return Response.json({ error: "Choose storage in Drive before uploading." }, { status: 403 });
   const nonce = req.nextUrl.searchParams.get("id") || "";
   if (!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(nonce)) return error("Invalid upload");
   const key = user.id + "-" + nonce;

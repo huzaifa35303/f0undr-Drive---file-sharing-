@@ -564,7 +564,7 @@ export function DriveWorkspace({ user, initialUsage, initialListing, onLogout, o
         <div className="pt-4 border-t border-[var(--line)] space-y-3">
           <div className="px-2">
             <div className="flex items-center justify-between text-xs font-medium text-[var(--ink)] mb-1.5">
-              <span>Storage</span>
+              <button onClick={()=>setAccountOpen(true)} className="text-[var(--accent)] hover:underline">Manage storage</button>
               <span>{quotaPct}%</span>
             </div>
             <div className="h-2 rounded-full bg-[var(--surface-muted)] overflow-hidden">
@@ -1330,7 +1330,7 @@ export function DriveWorkspace({ user, initialUsage, initialListing, onLogout, o
         refresh={fetchItems}
       />
 
-      <AccountModal
+      <AccountModal onUsage={setUsage}
         open={accountOpen}
         user={user}
         onClose={() => setAccountOpen(false)}

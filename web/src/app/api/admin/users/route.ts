@@ -12,7 +12,7 @@ export async function GET(req: NextRequest) {
 
   const db = await getDb();
   const users = await db.queryAll(
-    `SELECT u.id, u.email, u.name, u.role, u.storage_quota_bytes, u.created_at,
+    `SELECT u.id, u.email, u.name, u.role, u.storage_choice, u.storage_quota_bytes, u.created_at,
             COALESCE(f.used_bytes, 0) as used_bytes,
             COALESCE(f.file_count, 0) as file_count,
             COALESCE(d.folder_count, 0) as folder_count
@@ -28,7 +28,7 @@ export async function GET(req: NextRequest) {
      ORDER BY u.created_at ASC`
   );
 
-  return NextResponse.json({ users });
+  return NextResponse.json({ users: users.map(({storage_choice, ...user}) => ({...user, choice: JSON.parse(String(storage_choice ?? "null"))})) });
 }
 
 export async function POST(req: NextRequest) {
@@ -49,7 +49,8 @@ export async function POST(req: NextRequest) {
   const name = (body.name ?? "").trim() || email.split("@")[0];
   const password = body.password ?? "";
   const role = body.role === "admin" ? "admin" : "user";
-  const quotaGb = typeof body.quotaGb === "number" && body.quotaGb > 0 ? body.quotaGb : 5;
+  const quotaGb = body.quotaGb ?? 5;
+  if (![1, 5].includes(quotaGb)) return NextResponse.json({ error: "Larger plans require a request." }, { status: 400 });
 
   if (!email || password.length < 8) {
     return NextResponse.json({ error: "Valid email and password (8+ chars) are required." }, { status: 400 });

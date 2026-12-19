@@ -15,6 +15,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
+  if (!user.storageChosen) return NextResponse.json({ error: "Choose storage in Drive first." }, { status: 403 });
   const db = await getDb();
   const { searchParams } = req.nextUrl;
   const section = searchParams.get("section") ?? "my-drive";
@@ -167,6 +168,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Folder name is required." }, { status: 400 });
   }
 
+  if (!user.storageChosen) return NextResponse.json({ error: "Choose storage in Drive first." }, { status: 403 });
   const db = await getDb();
   let ownerId = user.id;
   if (parentId) {

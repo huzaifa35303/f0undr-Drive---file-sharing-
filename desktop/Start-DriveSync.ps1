@@ -30,6 +30,7 @@ try {
   $session = Invoke-RestMethod -Method Post -Uri "$origin/api/auth" -ContentType 'application/json; charset=utf-8' -Body ($keyBody | ConvertTo-Json) -MaximumRedirection 0
 } finally { $keyBody.Clear(); $keyInput.Dispose(); if ($step.setup) { $repeat.Dispose() } }
 if (!$session.token) { throw 'Key verification failed.' }
+if ($session.user.storageChosen -eq $false) { throw 'Choose storage in the Drive website before starting sync.' }
 $headers = @{ Authorization = "Bearer " + $session.token }
 $previous = @($env:DRIVE_TOKEN,$env:DRIVE_FOLDER_ID,$env:DRIVE_URL)
 try {

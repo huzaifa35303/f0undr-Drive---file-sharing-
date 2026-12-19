@@ -29,6 +29,7 @@ const SCHEMA_STATEMENTS = [
     name TEXT NOT NULL,
     password_hash TEXT NOT NULL,
     account_key_hash TEXT,
+    storage_choice TEXT,
     role TEXT NOT NULL DEFAULT 'user',
     storage_quota_bytes BIGINT NOT NULL DEFAULT 5368709120,
     age_confirmed INTEGER NOT NULL DEFAULT 1,
@@ -178,6 +179,7 @@ function getSqliteClient(): DbClient {
     const userColumns = db.prepare("PRAGMA table_info(users)").all() as Array<{ name: string }>;
     const colNames = new Set(userColumns.map((c) => c.name));
     if (!colNames.has("account_key_hash")) db.exec("ALTER TABLE users ADD COLUMN account_key_hash TEXT");
+    if (!colNames.has("storage_choice")) db.exec("ALTER TABLE users ADD COLUMN storage_choice TEXT");
     if (!colNames.has("role")) db.exec("ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'user'");
     if (!colNames.has("age_confirmed")) db.exec("ALTER TABLE users ADD COLUMN age_confirmed INTEGER NOT NULL DEFAULT 1");
     if (!colNames.has("accepted_terms_at")) db.exec("ALTER TABLE users ADD COLUMN accepted_terms_at TEXT");
@@ -221,6 +223,7 @@ async function getPgClient(): Promise<DbClient> {
         await pool.query(stmt);
       }
       await pool.query("ALTER TABLE users ADD COLUMN IF NOT EXISTS account_key_hash TEXT");
+      await pool.query("ALTER TABLE users ADD COLUMN IF NOT EXISTS storage_choice TEXT");
       for (const [name, type] of Object.entries(linkColumns)) {
         await pool.query('ALTER TABLE share_links ADD COLUMN IF NOT EXISTS ' + name + ' ' + type);
       }

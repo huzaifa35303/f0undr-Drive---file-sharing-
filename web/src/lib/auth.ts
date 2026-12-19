@@ -11,6 +11,7 @@ export interface AuthUser {
   email: string;
   name: string;
   role: "admin" | "user";
+  storageChosen?: boolean;
   storageQuotaBytes: number;
   marketingOptIn: boolean;
   createdAt: string;
@@ -64,12 +65,13 @@ export async function getUserFromToken(token: string | undefined | null): Promis
     email: string;
     name: string;
     role: string;
+    storage_choice: string | null;
     storage_quota_bytes: number;
     marketing_opt_in: number;
     created_at: string;
     expires_at: string;
   }>(
-    `SELECT u.id, u.email, u.name, u.role, u.storage_quota_bytes, u.marketing_opt_in, u.created_at, s.expires_at
+    `SELECT u.id, u.email, u.name, u.role, u.storage_choice, u.storage_quota_bytes, u.marketing_opt_in, u.created_at, s.expires_at
      FROM sessions s
      JOIN users u ON u.id = s.user_id
      WHERE s.token_hash = ?`,
@@ -87,6 +89,7 @@ export async function getUserFromToken(token: string | undefined | null): Promis
     email: row.email,
     name: row.name,
     role: row.role === "admin" ? "admin" : "user",
+    storageChosen: Boolean(row.storage_choice),
     storageQuotaBytes: Number(row.storage_quota_bytes),
     marketingOptIn: Number(row.marketing_opt_in) === 1,
     createdAt: row.created_at,

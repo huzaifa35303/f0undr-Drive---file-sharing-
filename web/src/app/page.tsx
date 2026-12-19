@@ -1,5 +1,6 @@
 "use client";
 
+import { StoragePlan } from "@/components/StoragePlan";
 import React, { useEffect, useState } from "react";
 import { DriveUser, StorageUsage } from "@/lib/format";
 import { AuthScreen } from "@/components/AuthScreen";
@@ -25,7 +26,7 @@ export default function HomePage() {
       .then((data) => {
         setHasUsers(Boolean(data.hasUsers));
         if (data.user) {
-          initialListing.current = fetch("/api/items?section=my-drive",{cache:"no-store",signal:AbortSignal.timeout(15000)}).catch(()=>null);
+          if (data.user.storageChosen) initialListing.current = fetch("/api/items?section=my-drive",{cache:"no-store",signal:AbortSignal.timeout(15000)}).catch(()=>null);
           setUser(data.user);
           if (data.usage) setUsage(data.usage);
         }
@@ -66,6 +67,20 @@ export default function HomePage() {
       />
     );
   }
+
+  if (!user.storageChosen) return (
+    <main className="grid min-h-dvh place-items-center bg-[var(--bg)] p-5">
+      <div className="w-full max-w-md rounded-2xl bg-[var(--surface)] border border-[var(--line)] p-6 shadow-sm space-y-5">
+        <p className="text-sm text-[var(--accent)] break-words">f0undr Drive · {user.email}</p>
+        <StoragePlan initial={usage} onUsage={next=>{
+          initialListing.current=undefined;
+          setUsage(next);
+          setUser({...user,storageChosen:true,storageQuotaBytes:next.quotaBytes});
+        }}/>
+        <button className="text-sm underline" onClick={handleLogout}>Sign out</button>
+      </div>
+    </main>
+  );
 
   return (
     <DriveWorkspace

@@ -1,5 +1,6 @@
 "use client";
 
+import { Choice, ReviewStorage } from "./StoragePlan";
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import {
@@ -56,6 +57,7 @@ interface AdminUserRow {
   email: string;
   name: string;
   role: "admin" | "user";
+  choice: Choice | null;
   storage_quota_bytes: number;
   used_bytes: number;
   file_count: number;
@@ -238,7 +240,7 @@ export function AdminDashboard({ currentUser }: { currentUser: DriveUser }) {
     loadAll();
   }
 
-  async function handleUpdateUser(id: string, patch: { role?: "admin" | "user"; quotaGb?: number }) {
+  async function handleUpdateUser(id: string, patch: { role?: "admin" | "user" }) {
     const res = await fetch(`/api/admin/users/${id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -331,6 +333,14 @@ export function AdminDashboard({ currentUser }: { currentUser: DriveUser }) {
       </header>
 
       <main className="max-w-7xl mx-auto p-4 sm:p-8 space-y-6">
+        <section className="rounded-xl border border-[var(--line)] bg-[var(--surface)] p-5 space-y-4">
+          <h2 className="font-semibold">Storage requests · {users.filter(u=>u.choice?.status==="pending").length}</h2>
+          {users.map(u=>u.choice?.status==="pending" && <article key={u.choice.id} className="border-t border-[var(--line)] pt-4 space-y-2 text-sm break-words">
+            <strong>{u.email} · {formatBytes(Number(u.storage_quota_bytes))} → {u.choice.gb} GB</strong>
+            <p>{u.choice.reason}</p>
+            {u.id===currentUser.id ? <p>Another admin must review your request.</p> : <ReviewStorage userId={u.id} choice={u.choice} reload={loadAll}/>}
+          </article>)}
+        </section>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <div className="bg-[var(--surface)] border border-[var(--line)] rounded-xl p-4">
             <div className="flex items-center justify-between text-xs text-[var(--ink-muted)]">
@@ -497,18 +507,7 @@ export function AdminDashboard({ currentUser }: { currentUser: DriveUser }) {
                           {formatBytes(u.used_bytes)} · {u.file_count} files · {u.folder_count} folders
                         </td>
                         <td className="py-3 px-4">
-                          <select
-                            aria-label={`Storage quota for ${u.email}`}
-                            value={String(quotaGb)}
-                            onChange={(e) => handleUpdateUser(u.id, { quotaGb: Number(e.target.value) })}
-                            className="px-2.5 py-1 text-xs rounded-md border border-[var(--line)] bg-[var(--surface)]"
-                          >
-                            <option value="1">1 GB</option>
-                            <option value="5">5 GB</option>
-                            <option value="25">25 GB</option>
-                            <option value="100">100 GB</option>
-                            <option value="500">500 GB</option>
-                          </select>
+                          {quotaGb} GB
                         </td>
                         <td className="py-3 px-4 text-right space-x-2">
                           <button
@@ -940,9 +939,6 @@ export function AdminDashboard({ currentUser }: { currentUser: DriveUser }) {
               >
                 <option value="1">1 GB Quota</option>
                 <option value="5">5 GB Quota</option>
-                <option value="25">25 GB Quota</option>
-                <option value="100">100 GB Quota</option>
-                <option value="500">500 GB Quota</option>
               </select>
             </div>
             <div className="flex justify-end gap-2 pt-2">

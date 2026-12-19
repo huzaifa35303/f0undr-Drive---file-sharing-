@@ -3,16 +3,18 @@
 import { HumanCheck, type Proof } from "./HumanCheck";
 import React, { useEffect, useState } from "react";
 import { MailCheck, Trash2, X } from "lucide-react";
-import { DriveUser } from "@/lib/format";
+import { StoragePlan } from "./StoragePlan";
+import { DriveUser, StorageUsage } from "@/lib/format";
 
 interface AccountModalProps {
+  onUsage: (usage:StorageUsage)=>void;
   open: boolean;
   user: DriveUser;
   onClose: () => void;
   onDeleted: () => void;
 }
 
-export function AccountModal({ open, user, onClose, onDeleted }: AccountModalProps) {
+export function AccountModal({ open, user, onUsage, onClose, onDeleted }: AccountModalProps) {
   const [optIn, setOptIn] = useState(Boolean(user.marketingOptIn));
   const [human,setHuman]=useState<Proof|null>(null);
   const [revision,setRevision]=useState(0);
@@ -88,6 +90,7 @@ export function AccountModal({ open, user, onClose, onDeleted }: AccountModalPro
           </button>
         </div>
 
+        <StoragePlan onUsage={onUsage}/>
         {status && (
           <div className="p-3 rounded-lg bg-[var(--success-soft)] text-[var(--success)] text-xs">
             {status}

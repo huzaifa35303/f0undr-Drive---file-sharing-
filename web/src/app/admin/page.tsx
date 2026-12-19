@@ -51,5 +51,6 @@ export default function AdminPage() {
     );
   }
 
+  if (!user.storageChosen) return <main className="min-h-dvh grid place-items-center"><Link className="underline" href="/">Choose your Drive storage to continue</Link></main>;
   return <AdminDashboard currentUser={user} />;
 }

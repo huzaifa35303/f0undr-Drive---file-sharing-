@@ -43,6 +43,9 @@ function formatBytes(bytes: number): string {
 
 export default function App() {
   const [apiBase, setApiBase] = useState(DEFAULT_API_BASE);
+  const [pendingToken,setPendingToken] = useState("");
+  const [gb,setGb] = useState(0);
+  const [reason,setReason] = useState("");
   const [token, setToken] = useState<string | null>(null);
   const [userName, setUserName] = useState("");
   const [email, setEmail] = useState("");
@@ -111,7 +114,8 @@ export default function App() {
       }
       if(!data.token)throw Error();
       resetLogin();
-      setToken(data.token);
+      if (data.user.storageChosen) setToken(data.token);
+      else setPendingToken(data.token);
       setUserName(data.user.name);
     } catch {
       Alert.alert("Network Error", `Unable to reach ${apiBase}`);
@@ -182,6 +186,31 @@ export default function App() {
     } else {
       Alert.alert("Saved", `Downloaded to ${download.uri}`);
     }
+  }
+
+  if (pendingToken) {
+    async function choose() {
+      setLoading(true);
+      try {
+        const res = await fetch(apiBase+"/api/storage", {method:"POST", headers:{Authorization:"Bearer "+pendingToken,"Content-Type":"application/json"},body:JSON.stringify({gb,reason})});
+        const data = await res.json();
+        if (!res.ok) return Alert.alert("Storage",data.error);
+        if (gb>5) Alert.alert("Request sent","Check Account settings on the Drive website for the admin response.");
+        setToken(pendingToken);
+        setPendingToken("");
+      } catch {Alert.alert("Could not save storage","Try again.");}
+      finally {setLoading(false);}
+    }
+    return <SafeAreaView style={{flex:1}}><ScrollView contentContainerStyle={{padding:24,gap:14}}>
+      <Text style={styles.brand}>Choose storage</Text>
+      <Text>1 and 5 GB apply immediately. Larger plans require admin approval.</Text>
+      {[1,5,25,100,500].map(n=><Pressable key={n} onPress={()=>setGb(n)} style={styles.input}>
+        <Text>{n} GB {gb===n?"✓":""}</Text>
+      </Pressable>)}
+      {gb>5 && <TextInput style={styles.input} value={reason} onChangeText={setReason} maxLength={1000} placeholder="Why do you need this space?"/>}
+      <Pressable disabled={loading||!gb||(gb>5&&!reason.trim())} onPress={choose}><Text style={styles.label}>{loading?"Saving…":gb>5?"Send request":"Apply plan"}</Text></Pressable>
+      <Pressable disabled={loading} onPress={()=>{setPendingToken("");setReason("");setGb(0);}}><Text>Back to sign in</Text></Pressable>
+    </ScrollView></SafeAreaView>;
   }
 
   if (!token) {

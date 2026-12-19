@@ -10,7 +10,7 @@ import { AuthMark, InlineSpinner } from "./LoadingUI";
 
 interface AuthScreenProps {
   hasUsers: boolean;
-  onAuthenticated: (user: DriveUser, usage: StorageUsage, listing: Promise<Response|null>) => void;
+  onAuthenticated: (user: DriveUser, usage: StorageUsage, listing?: Promise<Response|null>) => void;
 }
 
 export function AuthScreen({ hasUsers, onAuthenticated }: AuthScreenProps) {
@@ -69,7 +69,7 @@ export function AuthScreen({ hasUsers, onAuthenticated }: AuthScreenProps) {
         return;
       }
       if (!data.user || !data.usage) throw new Error("Incomplete session");
-      const listing=fetch("/api/items?section=my-drive",{cache:"no-store",signal:AbortSignal.timeout(15000)}).catch(()=>null);
+      const listing=data.user.storageChosen ? fetch("/api/items?section=my-drive",{cache:"no-store",signal:AbortSignal.timeout(15000)}).catch(()=>null) : undefined;
       setVerified(true);
       if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
         await new Promise(resolve => window.setTimeout(resolve, 620));

@@ -13,6 +13,7 @@ import {
 export async function POST(req: NextRequest) {
   const user = await getRequestUser(req);
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!user.storageChosen) return Response.json({ error: "Choose storage in Drive before uploading." }, { status: 403 });
 
   if (!isCloudStorageEnabled()) {
     return NextResponse.json({ mode: "direct" });

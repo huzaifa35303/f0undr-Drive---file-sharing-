@@ -97,3 +97,5 @@ CREATE INDEX IF NOT EXISTS idx_item_shares_target ON item_shares(shared_with_use
 CREATE INDEX IF NOT EXISTS idx_system_logs_user ON system_logs(user_id, created_at);
 
 ALTER TABLE users ADD COLUMN IF NOT EXISTS account_key_hash TEXT;
+
+ALTER TABLE users ADD COLUMN IF NOT EXISTS storage_choice TEXT;

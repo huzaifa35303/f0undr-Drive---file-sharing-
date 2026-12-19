@@ -82,17 +82,13 @@ export async function PATCH(
   );
   if (!target) return NextResponse.json({ error: "User not found." }, { status: 404 });
 
+  if (body.quotaGb !== undefined) return NextResponse.json({ error: "Use storage requests." }, { status: 400 });
   if (body.role !== undefined) {
     if (id === admin.id && body.role !== "admin") {
       return NextResponse.json({ error: "You cannot demote your own admin account." }, { status: 400 });
     }
     const nextRole = body.role === "admin" ? "admin" : "user";
     await db.execute("UPDATE users SET role = ? WHERE id = ?", [nextRole, id]);
-  }
-
-  if (typeof body.quotaGb === "number" && body.quotaGb > 0) {
-    const quotaBytes = Math.round(body.quotaGb * 1024 * 1024 * 1024);
-    await db.execute("UPDATE users SET storage_quota_bytes = ? WHERE id = ?", [quotaBytes, id]);
   }
 
   if (typeof body.name === "string" && body.name.trim()) {

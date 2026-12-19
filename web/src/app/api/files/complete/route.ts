@@ -6,6 +6,7 @@ import { getFolderAccess, getUserStorageUsage, logActivity, logSystemEvent } fro
 export async function POST(req: NextRequest) {
   const user = await getRequestUser(req);
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!user.storageChosen) return Response.json({ error: "Choose storage in Drive before uploading." }, { status: 403 });
 
   const body = (await req.json()) as {
     ownerId?: string;
@@ -42,6 +43,10 @@ export async function POST(req: NextRequest) {
       if (folder) targetOwnerId = folder.owner_id;
     }
 
+    const usage = await getUserStorageUsage(targetOwnerId);
+    if (!Number.isSafeInteger(item.sizeBytes) || item.sizeBytes < 0 || usage.usedBytes + item.sizeBytes > usage.quotaBytes) {
+      return NextResponse.json({ error: "Invalid file size or storage limit exceeded." }, { status: 400 });
+    }
     const now = new Date().toISOString();
     await db.execute(
       `INSERT INTO files (id, owner_id, folder_id, name, mime_type, size_bytes, storage_key, sha256, is_starred, trashed_at, version, created_at, updated_at)

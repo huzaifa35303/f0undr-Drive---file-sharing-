@@ -1,0 +1,56 @@
+import { NextRequest } from "next/server";
+import { getRequestUser } from "@/lib/auth";
+import { getDb } from "@/lib/db";
+import { getUserStorageUsage } from "@/lib/drive";
+
+const GB = 1024 ** 3;
+const fail = (error: string, status = 400) => Response.json({ error }, { status });
+
+async function storage(req: NextRequest) {
+  const user = await getRequestUser(req);
+  if (!user) return fail("Sign in first.", 401);
+  const review = req.method === "PATCH";
+  if (review && user.role !== "admin") return fail("Admin access required.", 403);
+  const body = await req.json().catch(() => null);
+  const id = review ? body?.userId : user.id;
+  if (typeof id !== "string" || (review && id === user.id)) return fail("Another admin must review this request.", 403);
+  const db = await getDb();
+  const row = await db.queryOne<{storage_choice:string|null;storage_quota_bytes:number}>(
+    "SELECT storage_choice, storage_quota_bytes FROM users WHERE id = ?", [id]);
+  if (!row) return fail("Account not found.", 404);
+  const previous = JSON.parse(row.storage_choice ?? "null");
+  const result = async (choice: unknown) => Response.json({choice, usage: await getUserStorageUsage(id)});
+  if (req.method === "GET") return result(previous);
+
+  const reason = typeof body?.reason === "string" ? body.reason.trim() : "";
+  const gb = review ? previous?.gb : body?.gb;
+  let quota = Number(row.storage_quota_bytes);
+  let choice;
+  const now = new Date().toISOString();
+  if (review) {
+    if (previous?.status !== "pending" || previous.id !== body.requestId)
+      return fail("This request has changed. Refresh the dashboard.", 409);
+    if (!["approved", "rejected"].includes(body.status)) return fail("Choose approve or reject.");
+    choice = {...previous, status: body.status, adminReason: reason, reviewedBy: user.id, reviewedAt: now};
+    if (body.status === "approved") quota = gb * GB;
+  } else {
+    if (previous?.status === "pending" || (body?.previousId ?? null) !== (previous?.id ?? null))
+      return fail("Storage selection changed. Refresh to see the latest status.", 409);
+    if (![1,5,25,100,500].includes(gb)) return fail("Select a storage size.");
+    choice = {id: crypto.randomUUID(), gb, status: gb > 5 ? "pending" : "active",
+      reason: gb > 5 ? reason : "", requestedAt: now};
+    if (gb <= 5) quota = gb * GB;
+  }
+  if ((review || gb > 5) && (!reason || reason.length > 1000)) return fail("Enter a reason of 1 to 1,000 characters.");
+  const updated = await db.queryOne(
+    `UPDATE users SET storage_choice = ?, storage_quota_bytes = ?
+     WHERE id = ? AND COALESCE(storage_choice, '') = ?
+     AND (SELECT COALESCE(SUM(size_bytes), 0) FROM files WHERE owner_id = ?) <= ?
+     RETURNING id`,
+    [JSON.stringify(choice), quota, id, row.storage_choice ?? "", id,
+      review && body.status === "rejected" ? Number.MAX_SAFE_INTEGER : gb * GB]);
+  if (!updated) return fail("Check that your files fit this plan, including Trash, then refresh and try again.", 409);
+  return result(choice);
+}
+
+export { storage as GET, storage as POST, storage as PATCH };

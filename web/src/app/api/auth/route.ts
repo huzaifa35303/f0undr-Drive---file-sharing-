@@ -120,6 +120,7 @@ export async function POST(req: NextRequest) {
         email,
         name,
         role: assignedRole as "admin" | "user",
+        storageChosen: false,
         storageQuotaBytes: quota,
         marketingOptIn: marketingOptIn === 1,
         createdAt: now,
@@ -145,11 +146,12 @@ export async function POST(req: NextRequest) {
       role: string;
       password_hash: string;
       account_key_hash: string|null;
+      storage_choice: string | null;
       storage_quota_bytes: number;
       marketing_opt_in: number;
       created_at: string;
     }>(
-      "SELECT id, email, name, role, password_hash, account_key_hash, storage_quota_bytes, marketing_opt_in, created_at FROM users WHERE " + (verifiedId ? "id = ?" : "email = ?"),
+      "SELECT id, email, name, role, password_hash, account_key_hash, storage_choice, storage_quota_bytes, marketing_opt_in, created_at FROM users WHERE " + (verifiedId ? "id = ?" : "email = ?"),
       [verifiedId ?? email]
     );
 
@@ -167,6 +169,7 @@ export async function POST(req: NextRequest) {
       email: row.email,
       name: row.name,
       role: row.role === "admin" ? ("admin" as const) : ("user" as const),
+      storageChosen: Boolean(row.storage_choice),
       storageQuotaBytes: Number(row.storage_quota_bytes),
       marketingOptIn: Number(row.marketing_opt_in) === 1,
       createdAt: row.created_at,
