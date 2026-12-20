@@ -43,8 +43,10 @@ export async function POST(req:NextRequest){
   if(body?.action==="review"){
     if(user.role!=="admin"||body.id===user.id)return fail("Another administrator is required.",403);
     if(!reason||reason.length>1000||!["active","blocked"].includes(body.state)||typeof body.id!=="string"||!Number.isInteger(body.epoch))return fail("Provide a decision and reason.");
-    const changed=await db.queryOne("UPDATE users SET access_state=?,decision=?,appeal=NULL,failed_keys=0,epoch=epoch+1 WHERE id=? AND epoch=? AND access_state<>'active' RETURNING id",[body.state,reason,body.id,body.epoch]);
+    if(body.days!==undefined&&(!Number.isInteger(body.days)||body.days<1||body.days>3650))return fail("Invalid duration.");
+    const changed=await db.queryOne("UPDATE users SET access_state=?,decision=?,appeal=NULL,failed_keys=0,epoch=epoch+1 WHERE id=? AND epoch=? AND (access_state<>'active' OR ?='blocked') RETURNING id",[body.state,reason,body.id,body.epoch,body.state]);
     if(!changed)return fail("Refresh the review queue.",409);
+    await db.execute("INSERT INTO drive_limits(id,resume_ms) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET resume_ms=excluded.resume_ms",[body.id,body.state==="blocked"&&body.days?Date.now()+body.days*86400000:null]);
     await logSystemEvent(body.id,"access_decision","Access "+body.state+" · "+reason);
     await logSystemEvent(user.id,"admin_review","Set "+body.id+" to "+body.state);
     return Response.json({message:"Decision saved."});

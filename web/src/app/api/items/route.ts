@@ -31,16 +31,16 @@ export async function GET(req: NextRequest) {
     folders = db.queryAll(
       `SELECT f.*, 'owner' as access_role FROM folders f
        LEFT JOIN folder_descriptions d ON d.item_id = f.id
-       WHERE f.owner_id = ? AND f.trashed_at IS NULL AND (LOWER(f.name) LIKE ? OR LOWER(d.description) LIKE ?)
+       WHERE f.owner_id = ? AND f.trashed_at IS NULL AND (LOWER(f.name) LIKE ? OR LOWER(d.description) LIKE ? OR LOWER(f.tags) LIKE ?)
        ORDER BY LOWER(f.name) ASC`,
-      [user.id, like, like]
+      [user.id, like, like, like]
     );
     files = db.queryAll(
       `SELECT f.*, 'owner' as access_role FROM files f
        LEFT JOIN file_descriptions d ON d.item_id = f.id
-       WHERE f.owner_id = ? AND f.trashed_at IS NULL AND (LOWER(f.name) LIKE ? OR LOWER(d.description) LIKE ?)
+       WHERE f.owner_id = ? AND f.trashed_at IS NULL AND (LOWER(f.name) LIKE ? OR LOWER(d.description) LIKE ? OR LOWER(f.tags) LIKE ?)
        ORDER BY f.updated_at DESC`,
-      [user.id, like, like]
+      [user.id, like, like, like]
     );
   } else if (section === "starred") {
     folders = db.queryAll(

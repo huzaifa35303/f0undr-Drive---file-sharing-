@@ -23,6 +23,11 @@ const linkColumns = {
 };
 
 const migrations = [
+{"table":"files","name":"tags","type":"TEXT"},
+{"table":"files","name":"cover","type":"TEXT"},
+{"table":"folders","name":"tags","type":"TEXT"},
+{"table":"folders","name":"cover","type":"TEXT"},
+
   {
     "table": "users",
     "name": "key_changed",
@@ -134,6 +139,12 @@ const SCHEMA_STATEMENTS = [
   )`,
   "CREATE TABLE IF NOT EXISTS file_descriptions (item_id TEXT PRIMARY KEY REFERENCES files(id) ON DELETE CASCADE, description TEXT NOT NULL)",
   "CREATE TABLE IF NOT EXISTS folder_descriptions (item_id TEXT PRIMARY KEY REFERENCES folders(id) ON DELETE CASCADE, description TEXT NOT NULL)",
+"CREATE TABLE IF NOT EXISTS drive_notes (id TEXT PRIMARY KEY, kind TEXT NOT NULL, item TEXT NOT NULL, author TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, message TEXT NOT NULL, created TEXT NOT NULL)",
+"CREATE TABLE IF NOT EXISTS drive_requests (token TEXT PRIMARY KEY, owner TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, folder TEXT NOT NULL REFERENCES folders(id) ON DELETE CASCADE, expires BIGINT NOT NULL, remaining INTEGER NOT NULL)",
+"CREATE TABLE IF NOT EXISTS drive_limits (id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, until_ms BIGINT, base_bytes BIGINT, temporary_bytes BIGINT, resume_ms BIGINT)",
+"CREATE TABLE IF NOT EXISTS drive_usage (id TEXT REFERENCES users(id) ON DELETE CASCADE, day TEXT, bytes BIGINT NOT NULL, PRIMARY KEY(id,day))",
+"CREATE TABLE IF NOT EXISTS drive_preferences (id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, cleanup INTEGER DEFAULT 0, checked BIGINT DEFAULT 0)",
+"CREATE TABLE IF NOT EXISTS drive_vault (id TEXT PRIMARY KEY, owner TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, payload TEXT NOT NULL, bytes BIGINT NOT NULL)",
   `CREATE TABLE IF NOT EXISTS share_links (
     id TEXT PRIMARY KEY,
     token TEXT UNIQUE NOT NULL,

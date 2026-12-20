@@ -1,5 +1,6 @@
 "use client";
 
+import {useLibrary} from "./Library";
 import {DescriptionButton,DescriptionDialog,DescriptionItem} from "./Description";
 import {Notifications,Notice,LabelDot,FileOptions} from "./WorkspaceExtras";
 import { DriveTools } from "./DriveTools";
@@ -10,7 +11,6 @@ import {
   CircleCheck,
   CircleAlert,
   Activity,
-  Bot,
   ChevronRight,
   Clock,
   Download,
@@ -54,7 +54,6 @@ import {
 } from "@/lib/format";
 import { FilePreviewModal, type PreviewFile } from "./FilePreviewModal";
 import { ShareModal } from "./ShareModal";
-import { FounderAiDrawer } from "./FounderAiDrawer";
 import { AccountModal } from "./AccountModal";
 import { LegalFooter } from "./LegalFooter";
 import { DriveWorkspaceSkeleton, InlineSpinner, SkeletonRows } from "./LoadingUI";
@@ -141,8 +140,8 @@ export function DriveWorkspace({ user, initialUsage, initialListing, onLogout, o
     if(section==="trash"||item.owner_id!==user.id)return null;
     return <DescriptionButton item={item} onOpen={()=>setEditingNote({item,type})}/>;
   }
-  const [folders, setFolders] = useState<DriveFolder[]>([]);
-  const [files, setFiles] = useState<DriveFile[]>([]);
+  const [rawFolders, setFolders] = useState<DriveFolder[]>([]);
+  const [rawFiles, setFiles] = useState<DriveFile[]>([]);
   const [breadcrumbs, setBreadcrumbs] = useState<Array<{ id: string; name: string }>>([]);
   const [usage, setUsage] = useState<StorageUsage>(initialUsage);
   const [activities, setActivities] = useState<ActivityItem[]>([]);
@@ -152,13 +151,12 @@ export function DriveWorkspace({ user, initialUsage, initialListing, onLogout, o
   const [dragActive, setDragActive] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
+  const [collapsed,setCollapsed]=useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [newMenuOpen, setNewMenuOpen] = useState(false);
 
   const [previewFile, setPreviewFile] = useState<PreviewFile | null>(null);
   const [shareTarget, setShareTarget] = useState<{ type: "file" | "folder"; id: string; name: string; expiry?:string } | null>(null);
-  const [organizeRequest,setOrganizeRequest]=useState(0);
-  const [aiOpen, setAiOpen] = useState(false);
   const [events,setEvents]=useState<Notice[]>([]);
   const [accountOpen, setAccountOpen] = useState(false);
   const [newFolderOpen, setNewFolderOpen] = useState(false);
@@ -213,12 +211,17 @@ export function DriveWorkspace({ user, initialUsage, initialListing, onLogout, o
   const viewKey = JSON.stringify([section,currentFolderId,searchQuery.trim()]);
   const [loadedView, setLoadedView] = useState("");
   const [failedView, setFailedView] = useState("");
+  const cache=useRef(new Map<string,{files:DriveFile[];folders:DriveFolder[];time:number}>());
   const fetchItems = useCallback(async () => {
     const request = ++latestRequest.current;
     currentLoad.current?.abort();
     const controller = new AbortController();
     currentLoad.current = controller;
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(20000)]);
+    const cached=cache.current.get(viewKey);
+    if(cached&&Date.now()-cached.time<30000&&section==="my-drive"&&!searchQuery){
+      setFiles(cached.files);setFolders(cached.folders);setLoadedView(viewKey);
+    }
     setLoading(true);
     setFailedView("");
     try {
@@ -240,6 +243,10 @@ export function DriveWorkspace({ user, initialUsage, initialListing, onLogout, o
         if(section==="activity")setActivities(data.logs??[]);
         else setSystemLogs(data.logs??[]);
       }else{
+        if(section==="my-drive"&&!searchQuery){
+          if(cache.current.size>=10)cache.current.clear();
+          cache.current.set(viewKey,{files:data.files??[],folders:data.folders??[],time:Date.now()});
+        }
         setFolders(data.folders??[]);
         setFiles(data.files??[]);
         setBreadcrumbs(data.breadcrumbs??[]);
@@ -263,6 +270,10 @@ export function DriveWorkspace({ user, initialUsage, initialListing, onLogout, o
   const currentRefresh = useRef(fetchItems);
   currentRefresh.current = fetchItems;
 
+  const enabled=!["trash","activity","logs"].includes(section);
+  const lib=useLibrary(user.id,rawFiles,rawFolders,viewKey,fetchItems,id=>{setSection("my-drive");setSearchQuery("");setCurrentFolderId(id)},showToast,enabled,section==="my-drive"&&!currentFolderId&&!searchQuery);
+  const {files,folders}=lib;
+  useEffect(()=>{fetch("/api/tools",{method:"POST",body:JSON.stringify({action:"maintenance"})}).catch(()=>null)},[]);
   const {enqueue, uploading, panel} = useTransfers(fetchItems);
   function uploadEntries(entries: DroppedEntryFile[]) {
     setNewMenuOpen(false);
@@ -401,6 +412,7 @@ export function DriveWorkspace({ user, initialUsage, initialListing, onLogout, o
       className="min-h-screen flex bg-[var(--bg)] text-[var(--ink)] relative"
       onDragOver={(e) => {
         e.preventDefault();
+        if(e.dataTransfer.types.includes("application/x-drive"))return;
         if (!dragActive) setDragActive(true);
       }}
       onDragLeave={(e) => {
@@ -451,9 +463,9 @@ export function DriveWorkspace({ user, initialUsage, initialListing, onLogout, o
         />
       )}
 
-      <aside
+      <aside style={{"--drive-width":lib.width+"px"} as React.CSSProperties}
         aria-label="Primary Drive Navigation"
-        className={`fixed lg:static inset-y-0 left-0 z-40 w-64 bg-[var(--surface)] border-r border-[var(--line)] flex flex-col justify-between p-4 transition-transform duration-200 ${
+        className={`${collapsed?"lg:hidden":""} fixed lg:static lg:w-[var(--drive-width)] shrink-0 inset-y-0 left-0 z-40 w-64 bg-[var(--surface)] border-r border-[var(--line)] flex flex-col justify-between p-4 transition-transform duration-200 ${
           mobileMenuOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"
         }`}
       >
@@ -547,17 +559,7 @@ export function DriveWorkspace({ user, initialUsage, initialListing, onLogout, o
               );
             })}
 
-            <button
-              type="button"
-              onClick={() => {
-                setAiOpen(true);
-                setMobileMenuOpen(false);
-              }}
-              className="w-full px-3 py-2 rounded-lg text-sm font-medium flex items-center gap-3 text-[var(--ink-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--ink)] transition-colors"
-            >
-              <Bot className="w-4 h-4 text-[var(--accent)]" aria-hidden="true" />
-              <span>f0undr AI</span>
-            </button>
+
 
             {user.role === "admin" && (
               <Link
@@ -629,6 +631,7 @@ export function DriveWorkspace({ user, initialUsage, initialListing, onLogout, o
               <Menu className="w-5 h-5" />
             </button>
 
+            <button type="button" className="hidden lg:block p-2" aria-label={collapsed?"Show sidebar":"Hide sidebar"} aria-expanded={!collapsed} onClick={()=>setCollapsed(!collapsed)}><Menu size={18}/></button>
             <div className="relative flex-1 max-w-xl">
               <Search className="w-4 h-4 text-[var(--ink-muted)] absolute left-3 top-2.5" aria-hidden="true" />
               <label htmlFor="drive-search" className="sr-only">
@@ -647,14 +650,7 @@ export function DriveWorkspace({ user, initialUsage, initialListing, onLogout, o
 
           <div className="flex items-center gap-2">
             <Notifications events={events} userId={user.id}/>
-            <button
-              type="button"
-              onClick={() => setAiOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[var(--line)] bg-[var(--surface)] hover:bg-[var(--surface-muted)] text-xs font-medium"
-            >
-              <Bot className="w-3.5 h-3.5 text-[var(--accent)]" aria-hidden="true" />
-              <span className="hidden sm:inline">Talk to f0undr AI</span>
-            </button>
+
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
@@ -689,7 +685,8 @@ export function DriveWorkspace({ user, initialUsage, initialListing, onLogout, o
         </header>
 
         <main className="flex-1 p-4 sm:p-6 max-w-7xl w-full mx-auto">
-          {loadedView===viewKey && section==="my-drive" && !searchQuery && <><FileOptions files={files} folders={folders} refresh={fetchItems} restore={file=>enqueue([{file,relativePath:file.name}],currentFolderId)}/><DriveTools organizeRequest={organizeRequest} clearRequest={()=>setOrganizeRequest(0)} key={currentFolderId||"root"} files={files} folderId={currentFolderId} preview={setPreviewFile} refresh={fetchItems}/></> }
+          {loadedView===viewKey&&enabled&&lib.toolbar}
+          {loadedView===viewKey && section==="my-drive" && !searchQuery && <><FileOptions files={files} folders={folders} refresh={fetchItems} restore={file=>enqueue([{file,relativePath:file.name}],currentFolderId)}/><DriveTools key={currentFolderId||"root"} files={files} folderId={currentFolderId} preview={setPreviewFile} refresh={fetchItems}/></> }
           <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
             <div className="flex items-center flex-wrap gap-1.5 text-sm">
               <button
@@ -786,7 +783,7 @@ export function DriveWorkspace({ user, initialUsage, initialListing, onLogout, o
           ) : section === "logs" && !searchQuery.trim() ? (
             <div className="space-y-3">
               <p className="text-xs text-[var(--ink-muted)]">
-                Operational event logs (sessions, uploads, AI queries). You can delete individual entries or clear all logs.
+                Operational event logs (sessions, uploads, storage changes). You can delete individual entries or clear all logs.
               </p>
               <div className="bg-[var(--surface)] border border-[var(--line)] rounded-xl divide-y divide-[var(--line)]">
                 {systemLogs.length === 0 ? (
@@ -827,7 +824,7 @@ export function DriveWorkspace({ user, initialUsage, initialListing, onLogout, o
               </h2>
               <p className="mt-1 text-sm text-[var(--ink-muted)]">
                 {section === "trash"
-                  ? "Deleted files and folders stay here until you restore or permanently delete them."
+                  ? "Restore items or delete them permanently. Optional 30-day cleanup is in Dashboard."
                   : "Drag and drop files or folders here, or upload ZIP archives, PDFs, spreadsheets, and documents."}
               </p>
               {section !== "trash" && (
@@ -857,7 +854,7 @@ export function DriveWorkspace({ user, initialUsage, initialListing, onLogout, o
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                     {folders.map((folder) => (
                       <div
-                        key={folder.id}
+                        key={folder.id} {...lib.attrs(folder)}
                         className="group bg-[var(--surface)] border border-[var(--line)] hover:border-[var(--accent)]/50 rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-2 min-w-0 transition-colors"
                       >
                         <button
@@ -954,7 +951,7 @@ export function DriveWorkspace({ user, initialUsage, initialListing, onLogout, o
                             </>
                           )}
                         </div>
-                        {noteButton(folder,"folder")}
+                        {lib.select(folder)}{noteButton(folder,"folder")}
                       </div>
                     ))}
                   </div>
@@ -967,7 +964,7 @@ export function DriveWorkspace({ user, initialUsage, initialListing, onLogout, o
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                     {files.map((file) => (
                       <div
-                        key={file.id}
+                        key={file.id} {...lib.attrs(file)}
                         className="bg-[var(--surface)] border border-[var(--line)] hover:border-[var(--accent)]/50 rounded-xl p-3.5 flex flex-col min-w-0 gap-2 transition-colors"
                       >
                         <button
@@ -995,7 +992,7 @@ export function DriveWorkspace({ user, initialUsage, initialListing, onLogout, o
                           </div>
                         </button>
 
-                        {noteButton(file,"file")}
+                        {lib.select(file)}{noteButton(file,"file")}
                         <div className="mt-auto pt-2 border-t border-[var(--line)] flex flex-wrap gap-1 items-center justify-between">
                           {section === "trash" ? (
                             <div className="flex items-center gap-2 w-full justify-end">
@@ -1106,7 +1103,7 @@ export function DriveWorkspace({ user, initialUsage, initialListing, onLogout, o
                 </thead>
                 <tbody className="divide-y divide-[var(--line)]">
                   {folders.map((folder) => (
-                    <tr key={folder.id} className="hover:bg-[var(--bg)]">
+                    <tr key={folder.id} {...lib.attrs(folder)} className="hover:bg-[var(--bg)]">
                       <td className="py-2.5 px-4">
                         <button
                           type="button"
@@ -1121,7 +1118,7 @@ export function DriveWorkspace({ user, initialUsage, initialListing, onLogout, o
                           <Folder className="w-4 h-4 text-[var(--accent)] fill-[var(--accent-soft)]" aria-hidden="true" />
                           <span><LabelDot color={folder.color}/>{folder.name}</span>
                         </button>
-                        <div className="max-w-xs sm:max-w-md">{noteButton(folder,"folder")}</div>
+                        <div className="max-w-xs sm:max-w-md">{lib.select(folder)}{noteButton(folder,"folder")}</div>
                       </td>
                       <td className="py-2.5 px-4 text-xs text-[var(--ink-muted)] hidden sm:table-cell">Folder</td>
                       <td className="py-2.5 px-4 text-xs text-[var(--ink-muted)] hidden md:table-cell">
@@ -1173,7 +1170,7 @@ export function DriveWorkspace({ user, initialUsage, initialListing, onLogout, o
                     </tr>
                   ))}
                   {files.map((file) => (
-                    <tr key={file.id} className="hover:bg-[var(--bg)]">
+                    <tr key={file.id} {...lib.attrs(file)} className="hover:bg-[var(--bg)]">
                       <td className="py-2.5 px-4">
                         <button
                           type="button"
@@ -1183,7 +1180,7 @@ export function DriveWorkspace({ user, initialUsage, initialListing, onLogout, o
                           <FileTypeIcon mime={file.mime_type} name={file.name} />
                           <span className="truncate max-w-xs sm:max-w-md"><LabelDot color={file.color}/>{file.name}</span>
                         </button>
-                        <div className="max-w-xs sm:max-w-md">{noteButton(file,"file")}</div>
+                        <div className="max-w-xs sm:max-w-md">{lib.select(file)}{noteButton(file,"file")}</div>
                       </td>
                       <td className="py-2.5 px-4 text-xs text-[var(--ink-muted)] hidden sm:table-cell">
                         {formatBytes(file.size_bytes)}
@@ -1342,13 +1339,7 @@ export function DriveWorkspace({ user, initialUsage, initialListing, onLogout, o
 
       <ShareModal key={shareTarget?.id??"closed"} target={shareTarget} onClose={() => setShareTarget(null)} />
 
-      <FounderAiDrawer open={aiOpen} onClose={() => setAiOpen(false)}
-        folderId={section==="my-drive" ? currentFolderId : null}
-        onPreview={file=>{setAiOpen(false);setPreviewFile(file)}}
-        onShare={(file,hours)=>{setAiOpen(false);setShareTarget({type:"file",id:file.id,name:file.name,expiry:hours})}}
-        onOrganize={()=>{setSection("my-drive");setSearchQuery("");if(section!=="my-drive")setCurrentFolderId(null);setAiOpen(false);setOrganizeRequest(n=>n+1)}}
-        refresh={fetchItems}
-      />
+
 
       <AccountModal onUsage={setUsage}
         open={accountOpen}

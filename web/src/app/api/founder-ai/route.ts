@@ -29,7 +29,9 @@ function parseSseOrText(raw: string): string {
   return assembled.trim();
 }
 
-export async function POST(req: NextRequest) {
+export async function POST(){return Response.json({error:"Drive AI is unavailable."},{status:503})}
+
+async function disabledPOST(req: NextRequest){
   const user = await getRequestUser(req);
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 

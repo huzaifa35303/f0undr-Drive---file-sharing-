@@ -1,5 +1,6 @@
 "use client";
 
+import {AdminTools} from "./AdminTools";
 import { ProfileSkeleton } from "./DriveLoaders";
 import {ReviewForm} from "./Security";
 import { Choice, ReviewStorage } from "./StoragePlan";
@@ -132,7 +133,7 @@ interface InspectedUserDetails {
   }>;
 }
 
-type AdminTab = "security" | "requests" | "users" | "files" | "links" | "logs";
+type AdminTab = "manage" | "security" | "requests" | "users" | "files" | "links" | "logs";
 type InspectorTab = "files" | "links" | "activity" | "logs";
 
 export function AdminDashboard({ currentUser }: { currentUser: DriveUser }) {
@@ -411,6 +412,7 @@ export function AdminDashboard({ currentUser }: { currentUser: DriveUser }) {
               { id: "files" as const, label: `Files (${files.length})` },
               { id: "links" as const, label: `Share Links (${shareLinks.length})` },
               { id: "logs" as const, label: "System Activity" },
+              { id: "manage" as const, label:"Management" },
               { id: "security" as const, label: "Account security ("+users.filter(u=>u.access_state==="review"||u.appeal).length+")" },
               { id: "requests" as const, label: "Storage requests ("+users.filter(u=>u.choice?.status==="pending").length+")" },
             ].map((item) => (
@@ -455,7 +457,7 @@ export function AdminDashboard({ currentUser }: { currentUser: DriveUser }) {
         {loading && overview && <div role="status" aria-label="Refreshing dashboard" className="fd-loading-line"/>}
         {loading && !overview ? (
           tab==="users"?<ProfileSkeleton/>:<SkeletonRows rows={5} />
-        ) : tab==="security" ? (
+        ) : tab==="manage" ? <AdminTools users={users} me={currentUser.id} reload={loadAll}/> : tab==="security" ? (
         <section className="rounded-xl border border-[var(--line)] bg-[var(--surface)] p-5 space-y-4">
           <h2 className="font-semibold">Account security</h2>
           {users.length>0&&users.filter(u=>u.role==="admin"&&u.access_state==="active").length<2&&<p className="text-sm text-[var(--warning)]">Only one active administrator. Add a second trusted admin who can review your account if you get locked out.</p>}
@@ -997,6 +999,7 @@ export function AdminDashboard({ currentUser }: { currentUser: DriveUser }) {
 
 function QuotaEditor({user,current,refresh}:{user:AdminUserRow;current:number;refresh:()=>void}){
   const [open,setOpen]=useState(false);
+  const [days,setDays]=useState("");
   const [amount,setAmount]=useState(String(current));
   const [reason,setReason]=useState("");
   const [error,setError]=useState("");
@@ -1008,7 +1011,7 @@ function QuotaEditor({user,current,refresh}:{user:AdminUserRow;current:number;re
     setBusy(true);
     try{
       const res=await fetch("/api/storage",{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({
-        action:"assign",userId:user.id,gb,reason,previousId:user.choice?.id??null,previousBytes:Number(user.storage_quota_bytes)
+        action:"assign",days:days?Number(days):undefined,userId:user.id,gb,reason,previousId:user.choice?.id??null,previousBytes:Number(user.storage_quota_bytes)
       })});
       if(!res.ok){setError((await res.json()).error);return;}
       setOpen(false);
@@ -1017,7 +1020,7 @@ function QuotaEditor({user,current,refresh}:{user:AdminUserRow;current:number;re
     finally{setBusy(false);}
   }
   return <>
-    <button type="button" aria-label={"Edit quota for "+user.email} onClick={()=>{setAmount(String(current));setReason("");setError("");setOpen(true)}} className="rounded-lg border border-[var(--line)] px-3 py-1.5 whitespace-nowrap hover:bg-[var(--surface-muted)]">{current} GB ▾</button>
+    <button type="button" aria-label={"Edit quota for "+user.email} onClick={()=>{setDays("");setAmount(String(current));setReason("");setError("");setOpen(true)}} className="rounded-lg border border-[var(--line)] px-3 py-1.5 whitespace-nowrap hover:bg-[var(--surface-muted)]">{current} GB ▾</button>
     {open&&<dialog ref={el=>{if(el&&!el.open)el.showModal()}} onCancel={e=>{e.preventDefault();if(!busy)setOpen(false)}} aria-label="Edit storage quota" className="m-auto rounded-2xl w-[min(92vw,440px)] bg-[var(--surface)] text-[var(--ink)] p-6 backdrop:bg-black/40 text-left whitespace-normal">
       <form onSubmit={save} className="space-y-4 text-sm">
         <h2 className="font-semibold text-lg">Edit storage quota</h2>
@@ -1027,6 +1030,7 @@ function QuotaEditor({user,current,refresh}:{user:AdminUserRow;current:number;re
         <label className="block">Custom storage (GB)
           <input required type="number" min={minimum} step={1} max={8388607} value={amount} onChange={e=>setAmount(e.target.value)} className="block w-full rounded-lg border border-[var(--line)] p-2 mt-1 bg-[var(--bg)]"/>
         </label>
+        <label className="block">Temporary increase in days (blank for permanent)<input type="number" min="1" max="3650" className="block rounded-lg bg-[var(--bg)] p-2" value={days} onChange={e=>setDays(e.target.value)}/></label>
         <label className="block">Reason shown to the user
           <textarea required maxLength={1000} value={reason} onChange={e=>setReason(e.target.value)} className="block w-full rounded-lg border border-[var(--line)] p-2 mt-1 bg-[var(--bg)]"/>
         </label>

@@ -37,6 +37,10 @@ export async function PATCH(
   };
 
   const db = await getDb();
+  if(resourceType==="folder"&&body.targetFolderId){
+    const cycle=await db.queryOne("WITH RECURSIVE chain(id,parent_id) AS (SELECT id,parent_id FROM folders WHERE id=? UNION SELECT f.id,f.parent_id FROM folders f JOIN chain c ON f.id=c.parent_id) SELECT id FROM chain WHERE id=?",[body.targetFolderId,id]);
+    if(cycle)return NextResponse.json({error:"Cannot move into a descendant."},{status:400});
+  }
   const now = new Date().toISOString();
 
   if (resourceType === "folder") {

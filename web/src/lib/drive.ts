@@ -48,8 +48,9 @@ export async function getUserStorageUsage(
   userId: string
 ): Promise<{ usedBytes: number; quotaBytes: number; fileCount: number }> {
   const db = await getDb();
+  await expirePlan(userId);
   const row = await db.queryOne<{usedbytes:number;filecount:number;storage_quota_bytes:number}>(
-    `SELECT u.storage_quota_bytes, COALESCE(SUM(f.size_bytes),0) AS usedbytes, COUNT(f.id) AS filecount
+    `SELECT u.storage_quota_bytes, COALESCE(SUM(f.size_bytes),0)+(SELECT COALESCE(SUM(bytes),0) FROM drive_vault WHERE owner=u.id) AS usedbytes, COUNT(f.id) AS filecount
       FROM users u LEFT JOIN files f ON f.owner_id=u.id WHERE u.id=? GROUP BY u.id,u.storage_quota_bytes`,
     [userId]
   );
@@ -281,4 +282,13 @@ export async function recordUpload(owner:string,id:string,name:string,folder:str
   if(!/^[a-f0-9]{64}$/i.test(hash))return;
   const match=await db.queryOne<{name:string}>("SELECT name FROM files WHERE owner_id=? AND id<>? AND sha256=? AND size_bytes=? AND trashed_at IS NULL LIMIT 1",[owner,id,hash,size]);
   if(match)await logSystemEvent(owner,"duplicate",name+" matches "+match.name+". Both copies kept.");
+}
+
+export async function expirePlan(id:string){
+  const db=await getDb();
+  const expired=await db.queryOne("UPDATE users SET storage_quota_bytes=(SELECT base_bytes FROM drive_limits WHERE id=?) WHERE id=? AND EXISTS(SELECT 1 FROM drive_limits WHERE id=? AND until_ms<=? AND temporary_bytes=users.storage_quota_bytes) RETURNING id",[id,id,id,Date.now()]);
+  if(expired){
+    await db.execute("UPDATE drive_limits SET until_ms=NULL WHERE id=? AND until_ms<=?",[id,Date.now()]);
+    await logSystemEvent(id,"storage","Temporary quota expired. Your files are preserved.");
+  }
 }

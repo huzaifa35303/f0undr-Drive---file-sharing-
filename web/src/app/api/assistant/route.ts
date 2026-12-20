@@ -4,7 +4,9 @@ import { getDb } from "@/lib/db";
 import { getUserStorageUsage } from "@/lib/drive";
 
 const fail = (error:string,status=400)=>NextResponse.json({error},{status});
-export async function GET(req:NextRequest){
+export async function GET(){return Response.json({error:"Drive AI is unavailable."},{status:503})}
+
+async function disabledGET(req:NextRequest){
   const user=await getRequestUser(req);
   if(!user)return fail("Sign in again",401);
   const db=await getDb();
@@ -30,7 +32,9 @@ export async function GET(req:NextRequest){
   return NextResponse.json({files:files.filter(f=>visible(f.folder_id)),folders:folders.filter(f=>visible(f.id)),links,activity,records,usage,model:!!process.env.FOUNDR_AI_URL},{headers:{"Cache-Control":"private, no-store"}});
 }
 
-export async function POST(req:NextRequest){
+export async function POST(){return Response.json({error:"Drive AI is unavailable."},{status:503})}
+
+async function disabledPOST(req:NextRequest){
   const user=await getRequestUser(req);
   if(!user)return fail("Sign in again",401);
   const db=await getDb();

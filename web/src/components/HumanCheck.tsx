@@ -20,7 +20,7 @@ export function HumanCheck({purpose,onChange}:{purpose:"auth"|"account-delete";o
       <button type="button" aria-label="Refresh verification question" className="ml-auto p-1" onClick={()=>setRevision(n=>n+1)}><RefreshCw size={15}/></button>
     </div>
     {question?<label className="mt-2 flex flex-wrap items-center gap-2">What is {question.question}?
-      <input key={question.id} required inputMode="numeric" autoComplete="off" maxLength={3} pattern="[0-9]+" placeholder="Answer" className="ml-auto w-24 rounded-lg border border-[var(--line)] bg-white px-3 py-2" onChange={e=>onChange(e.target.value?{id:question.id,answer:e.target.value}:null)}/>
+      <input key={question.id} required inputMode="numeric" autoComplete="off" maxLength={3} pattern="[0-9]+" placeholder="Answer" className="ml-auto w-24 rounded-lg border border-[var(--line)] bg-[var(--surface)] text-[var(--ink)] placeholder:text-[var(--ink-muted)] px-3 py-2" onChange={e=>onChange(e.target.value?{id:question.id,answer:e.target.value}:null)}/>
     </label>:<div role="status" className="mt-2 text-xs">{error||"Preparing verification…"}</div>}
   </div>
 }

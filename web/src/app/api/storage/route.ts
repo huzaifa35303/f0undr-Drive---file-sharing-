@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
 import { getRequestUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
-import { getUserStorageUsage, logSystemEvent } from "@/lib/drive";
+import { getUserStorageUsage, logSystemEvent, expirePlan } from "@/lib/drive";
 
 const GB = 1024 ** 3;
 const fail = (error: string, status = 400) => Response.json({ error }, { status });
@@ -15,6 +15,7 @@ async function storage(req: NextRequest) {
   const id = review ? body?.userId : user.id;
   if (typeof id !== "string" || (review && id === user.id)) return fail("Another admin must review this request.", 403);
   const db = await getDb();
+  await expirePlan(id);
   const row = await db.queryOne<{storage_choice:string|null;storage_quota_bytes:number}>(
     "SELECT storage_choice, storage_quota_bytes FROM users WHERE id = ?", [id]);
   if (!row) return fail("Account not found.", 404);
@@ -38,6 +39,7 @@ async function storage(req: NextRequest) {
   let quota = Number(row.storage_quota_bytes);
   let choice;
   const now = new Date().toISOString();
+  if(assign&&body.days!==undefined&&(!Number.isInteger(body.days)||body.days<1||body.days>3650||gb*GB<=quota))return fail("Temporary grants must increase storage for 1–3650 days.");
   if (assign) {
     if (!Number.isSafeInteger(gb) || gb < 1 || !Number.isSafeInteger(gb * GB)) return fail("Enter a positive whole number of GB.");
     if (previous?.status === "pending") return fail("Review the pending storage request first.",409);
@@ -63,11 +65,14 @@ async function storage(req: NextRequest) {
   const updated = await db.queryOne(
     `UPDATE users SET storage_choice = ?, storage_quota_bytes = ?
      WHERE id = ? AND COALESCE(storage_choice, '') = ?
-     AND (SELECT COALESCE(SUM(size_bytes), 0) FROM files WHERE owner_id = ?) <= ?
+     AND (SELECT COALESCE(SUM(size_bytes), 0) FROM files WHERE owner_id = ?) + (SELECT COALESCE(SUM(bytes),0) FROM drive_vault WHERE owner=?) <= ?
      RETURNING id`,
-    [JSON.stringify(choice), quota, id, row.storage_choice ?? "", id,
+    [JSON.stringify(choice), quota, id, row.storage_choice ?? "", id,id,
       review && !assign && body.status === "rejected" ? Number.MAX_SAFE_INTEGER : gb * GB]);
   if (!updated) return fail("Check that your files fit this plan, including Trash, then refresh and try again.", 409);
+  if(assign&&body.days){
+    await db.execute("INSERT INTO drive_limits(id,until_ms,base_bytes,temporary_bytes) VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET until_ms=excluded.until_ms,base_bytes=COALESCE(CASE WHEN drive_limits.until_ms IS NOT NULL THEN drive_limits.base_bytes END,excluded.base_bytes),temporary_bytes=excluded.temporary_bytes",[id,Date.now()+body.days*86400000,Number(row.storage_quota_bytes),quota]);
+  }else if(quota!==Number(row.storage_quota_bytes))await db.execute("UPDATE drive_limits SET until_ms=NULL WHERE id=?",[id]);
   if(previous)await db.execute("INSERT INTO storage_history (id,user_id,payload,created_at) VALUES (?,?,?,?)",[crypto.randomUUID(),id,row.storage_choice,now]);
   await logSystemEvent(id,"storage","Storage · "+gb+" GB "+choice.status+(review?" · "+reason:""));
   if(assign)await logSystemEvent(user.id,"admin_quota","Assigned "+gb+" GB to "+id);

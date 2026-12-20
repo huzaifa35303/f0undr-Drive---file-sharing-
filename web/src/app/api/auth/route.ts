@@ -27,7 +27,7 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   try {
     const body = (await req.json().catch(()=>({}))) as {
-      federated?: boolean;
+      federated?: boolean; linkIdentity?:boolean;
       action?: "login" | "register" | "logout" | "key";
       key?: string; confirmKey?: string; ticket?: string; human?: unknown;
       email?: string;
@@ -102,6 +102,7 @@ export async function POST(req: NextRequest) {
 
       const existing = await db.queryOne<{ id: string }>("SELECT id FROM users WHERE email = ?", [email]);
       if (existing) {
+        if(account)return NextResponse.json({next:"link",email:account.email},{status:409});
         return NextResponse.json({ error: "An account with this email already exists." }, { status: 409 });
       }
 
@@ -166,11 +167,19 @@ export async function POST(req: NextRequest) {
       [verifiedId ?? account?.sub ?? email]
     );
 
-    if (account && !row) return NextResponse.json({error:"No linked Drive account. Sign up with f0undr or use your existing Drive password."},{status:409});
+    if(account&&!row){
+      const existing=await db.queryOne<{foundr_subject:string|null}>("SELECT foundr_subject FROM users WHERE email=?",[account.email]);
+      if(existing?.foundr_subject)return NextResponse.json({error:"Use the original linked account or your Drive password."},{status:409});
+      return NextResponse.json({next:existing?"link":"register",email:account.email},{status:409});
+    }
     if (!row || (!verifiedId && !account && !verifyPassword(password, row.password_hash))) {
       return NextResponse.json({ error: "Invalid email or password." }, { status: 401 });
     }
 
+    if(!verifiedId&&row.access_state==="blocked"){
+      const resumed=await db.queryOne<{epoch:number}>("UPDATE users SET access_state='active',epoch=epoch+1,decision=NULL,appeal=NULL,failed_keys=0 WHERE id=? AND access_state='blocked' AND EXISTS(SELECT 1 FROM drive_limits WHERE id=? AND resume_ms<=?) RETURNING epoch",[row.id,row.id,Date.now()]);
+      if(resumed){row.access_state="active";row.epoch=resumed.epoch;}
+    }
     if (verifiedId && (verifiedEpoch !== row.epoch || row.access_state !== "active")) return NextResponse.json({error:"Sign in again.",restart:true},{status:401});
     if (!verifiedId && row.access_state !== "active") {
       const {ticket} = await issueStep(row);
@@ -178,8 +187,15 @@ export async function POST(req: NextRequest) {
     }
     if (!verifiedId) return NextResponse.json(await issueStep(row),{status:202,headers:{"Cache-Control":"no-store"}});
     await db.execute("DELETE FROM verification_limits WHERE id = ?",[crypto.createHash("sha256").update("password:"+row.email).digest("hex")]);
-    await logSystemEvent(row.id, "login", "Signed in · "+device);
+    const known=await db.queryOne("SELECT id FROM sessions WHERE user_id=? AND device=?",[row.id,device]);
+    await logSystemEvent(row.id,"login",(known?"Signed in · ":"New device sign-in · ")+device);
 
+    if(verifiedId && body.linkIdentity){
+      const verified=await identity(req);
+      if(!verified||verified.email!==row.email)return NextResponse.json({error:"Account verification expired. Start again.",restart:true},{status:401});
+      const linked=await db.queryOne("UPDATE users SET foundr_subject=? WHERE id=? AND foundr_subject IS NULL AND email=? AND epoch=? RETURNING id",[verified.sub,row.id,verified.email,verifiedEpoch]);
+      if(!linked)return NextResponse.json({error:"Could not link this account. Start again.",restart:true},{status:409});
+    }
     const session = await createSession(row.id,verifiedEpoch,device);
     const user = {
       id: row.id,

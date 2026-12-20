@@ -27,6 +27,7 @@ export interface DriveFolder {
   id: string;
   owner_id: string;
   color?: string|null;
+  tags?:string; cover?:string;
   description?: string;
   parent_id: string | null;
   name: string;
@@ -43,6 +44,7 @@ export interface DriveFile {
   id: string;
   owner_id: string;
   color?: string|null;
+  tags?:string; cover?:string;
   description?: string;
   folder_id: string | null;
   name: string;

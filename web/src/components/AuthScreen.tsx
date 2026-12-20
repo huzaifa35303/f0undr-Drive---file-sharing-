@@ -39,6 +39,7 @@ export function AuthScreen({ hasUsers, onAuthenticated }: AuthScreenProps) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const [linkIdentity,setLinkIdentity]=useState(false);
   const [federated, setFederated] = useState(false);
   React.useEffect(() => {
     const status = new URLSearchParams(window.location.search).get("identity");
@@ -63,7 +64,7 @@ export function AuthScreen({ hasUsers, onAuthenticated }: AuthScreenProps) {
         signal: AbortSignal.timeout(20000),
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(step ? {action:"key",ticket:step.ticket,key:accountKey,confirmKey:repeat} : {
+        body: JSON.stringify(step ? {action:"key",linkIdentity,ticket:step.ticket,key:accountKey,confirmKey:repeat} : {
           action: mode, human, federated, key:accountKey, confirmKey:repeat,
           email,
           password,
@@ -74,6 +75,12 @@ export function AuthScreen({ hasUsers, onAuthenticated }: AuthScreenProps) {
         }),
       });
       const data = await res.json();
+      if(data.next){
+        restart();setEmail(data.email);
+        if(data.next==="register"){setMode("register");setError("Finish creating your Drive account below.");}
+        else{setMode("login");setLinkIdentity(true);setFederated(false);}
+        return;
+      }
       if(res.status===202&&data.ticket){
         setStep({ticket:data.ticket,setup:data.setup});setPassword("");setHuman(null);return;
       }
@@ -130,7 +137,7 @@ export function AuthScreen({ hasUsers, onAuthenticated }: AuthScreenProps) {
               Keep your files private. Choose who gets access.
             </h1>
             <p className="mt-4 text-base text-[var(--ink-muted)] leading-relaxed">
-              Upload entire folders, find documents with f0undr AI, and share files with specific people or through password-protected links.
+              Upload entire folders, search documents, and share files with specific people or through password-protected links.
             </p>
 
                       </div>
@@ -173,7 +180,7 @@ export function AuthScreen({ hasUsers, onAuthenticated }: AuthScreenProps) {
                 role="tab"
                 aria-selected={mode === "register"}
                 onClick={() => {
-                  restart();setMode("register");
+                  restart();setLinkIdentity(false);setMode("register");
                   setError(null);
                 }}
                 className={`flex-1 py-2 text-sm font-medium rounded-md transition-colors ${
@@ -188,7 +195,7 @@ export function AuthScreen({ hasUsers, onAuthenticated }: AuthScreenProps) {
 
             {appeal?<div className="space-y-4"><p role="alert">{error}</p><ReviewForm ticket={appeal} done={restart}/></div>:<form onSubmit={handleSubmit} className="space-y-4" aria-busy={loading}>
               {!step && <>
-              {federated ? <div className="flex justify-between text-sm">Using f0undr Accounts<a href="/">Use password</a></div> :
+              {linkIdentity?<p className="text-sm">Link {email} by confirming your Drive password and account key. <a className="underline" href="/">Cancel</a></p>:federated ? <div className="flex justify-between text-sm">Using f0undr Accounts<a href="/">Use password</a></div> :
                 <a className="block rounded-lg border border-[var(--line)] py-3 text-center text-sm font-medium hover:bg-[var(--surface-muted)]" href="/api/auth/f0undr?start=1" onClick={() => sessionStorage.setItem("drive-mode", mode)}>
                   {mode === "login" ? "Sign in" : "Sign up"} with f0undr
                 </a>}
@@ -220,7 +227,7 @@ export function AuthScreen({ hasUsers, onAuthenticated }: AuthScreenProps) {
                 <div className="relative">
                   <Mail className="w-4 h-4 text-[var(--ink-muted)] absolute left-3 top-3" aria-hidden="true" />
                   <input
-                    id="auth-email"
+                    id="auth-email" readOnly={linkIdentity}
                     type="email"
                     required
                     value={email}
