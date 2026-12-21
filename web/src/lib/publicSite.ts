@@ -10,7 +10,7 @@ export const homeMetadata: Metadata = {
   alternates: { canonical: site + "/" },
   verification: {
     google: process.env.GOOGLE_SITE_VERIFICATION,
-    other: process.env.BING_SITE_VERIFICATION ? { "msvalidate.01": process.env.BING_SITE_VERIFICATION } : undefined,
+    other: { 'msvalidate.01': process.env.BING_SITE_VERIFICATION || '0D6F7AB8DB98D1888F875243169DBDB4' },
   },
   openGraph: { title, description, images, url: site + "/", type: "website", siteName: name },
   twitter: { card: "summary_large_image", title, description, images },
