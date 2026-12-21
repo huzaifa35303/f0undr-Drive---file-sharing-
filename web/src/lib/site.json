@@ -9,7 +9,7 @@
       "Get started",
       "Open a Drive workspace with your f0undr account or a Drive password.",
       "Choose Continue with f0undr to select an account. Review the permissions and enter the email code if you are creating a new workspace.",
-      "If you already have a Drive account at that email, confirm your existing Drive password to link it. Your account key is still required if you enabled one.",
+      "If you already have a Drive account at that email, enter the code sent to your Drive email to link it. Your account key is still required if you enabled one.",
       "/",
       "Open Drive"
     ],
@@ -53,7 +53,7 @@
       "security",
       "Account security",
       "Change your Drive password and review your account key and devices.",
-      "Open Drive settings and select Security. To change your Drive password, enter your current and new passwords and verify the code sent to your inbox.",
+      "Open Drive settings and select Security. To change your Drive password, verify the code sent to your inbox. If you forgot your current password, choose Reset by email.",
       "An optional account key adds a separate check at sign-in. Save it securely before enabling it. You can review signed-in devices in the same section.",
       "/",
       "Open Drive"

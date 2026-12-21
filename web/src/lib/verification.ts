@@ -42,22 +42,22 @@ export function keyError(key:unknown,confirm:unknown,password:string){
   return "";
 }
 
-export async function issueStep(row:{id:string;password_hash:string;account_key_hash:string|null;epoch:number}){
+export async function issueStep(row:{id:string;password_hash:string;account_key_hash:string|null;epoch:number}, binding = ""){
   const ticket=randomBytes(32).toString("hex");
   const setup=!row.account_key_hash;
   const db=await getDb();
-  await db.execute("INSERT INTO login_steps (digest,user_id,password_hash,setup,expires) VALUES(?,?,?,?,?)",[sha256Hex(ticket),row.id,sha256Hex(row.password_hash+":"+row.epoch),setup?1:0,Date.now()+300000]);
+  await db.execute("INSERT INTO login_steps (digest,user_id,password_hash,setup,expires) VALUES(?,?,?,?,?)",[sha256Hex(ticket),row.id,sha256Hex(row.password_hash+":"+row.epoch+binding),setup?1:0,Date.now()+300000]);
   return {ticket,setup};
 }
 
-export async function finishKey(body:{ticket?:string;key?:string;confirmKey?:string}){
-  const expired={status:401,error:"Sign-in expired. Enter your password again.",restart:true};
+export async function finishKey(body:{ticket?:string;key?:string;confirmKey?:string}, binding = ""){
+  const expired={status:401,error:"Sign-in expired. Start again.",restart:true};
   if(typeof body.ticket!=="string"||body.ticket.length!==64)return expired;
   const digest=sha256Hex(body.ticket);
   const db=await getDb();
   const row=await db.queryOne<{id:string;password_hash:string;account_key_hash:string|null;epoch:number;access_state:string;prior:string;setup:number}>(
     "SELECT u.id,u.epoch,u.access_state,u.password_hash,u.account_key_hash,t.password_hash AS prior,t.setup FROM login_steps t JOIN users u ON u.id=t.user_id WHERE t.digest=? AND t.expires>?",[digest,Date.now()]);
-  if(!row || row.access_state!=="active" || sha256Hex(row.password_hash+":"+row.epoch)!==row.prior || row.setup || !row.account_key_hash)return expired;
+  if(!row || row.access_state!=="active" || sha256Hex(row.password_hash+":"+row.epoch+binding)!==row.prior || row.setup || !row.account_key_hash)return expired;
   const key=body.key;
   if(typeof key!=="string"||!key||key.length>128)return {status:400,error:"Enter your account key."};
 

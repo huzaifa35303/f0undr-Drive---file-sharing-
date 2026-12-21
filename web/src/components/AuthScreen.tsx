@@ -83,16 +83,15 @@ export function AuthScreen({ hasUsers, onAuthenticated }: AuthScreenProps) {
       });
       const data = await res.json();
       if(res.status===202 && data.emailChallenge){
+        setLinkIdentity(data.next==="link");
+        if(data.next==="link"){
+          setMode("login");setEmail(data.email);setPassword("");
+        }
         if(data.next==="register"){
           setMode("register");setName(data.name);setEmail(data.email);
           if(!mail){setMarketingOptIn(false);setAgeConfirmed(false);setAcceptedTerms(false);}
         }
         setMail(data);setHuman(null);setCode("");return;
-      }
-      if(data.next==="link"){
-        restart();setEmail(data.email);
-        setMode("login");setLinkIdentity(true);setFederated(false);
-        return;
       }
       if(res.status===202&&data.ticket){
         setMail(null);setCode("");setStep({ticket:data.ticket});setPassword("");setHuman(null);return;
@@ -265,10 +264,9 @@ export function AuthScreen({ hasUsers, onAuthenticated }: AuthScreenProps) {
 
             {appeal?<div className="space-y-4"><p role="alert">{error}</p><ReviewForm ticket={appeal} done={restart}/></div>:<form onSubmit={handleSubmit} className="space-y-4" aria-busy={loading}>
               {!mail && !step && !federated && <>
-              {linkIdentity?<p className="text-sm">Link {email} by confirming your Drive password. <a className="underline" href="/">Cancel</a></p>:
                 <a className="block rounded-lg border border-[var(--line)] py-3 text-center text-sm font-medium hover:bg-[var(--surface-muted)]" href="/api/auth/f0undr?start=1">
                   <span className="inline-flex items-center gap-2"><span aria-hidden="true" className="grid size-6 place-items-center rounded-md bg-[#64e6db] font-bold text-black">f.</span>Continue with f0undr</span>
-                </a>}
+                </a>
               {mode === "register" && (
                 <div>
                   <label htmlFor="auth-name" className="block text-sm font-medium text-[var(--ink)] mb-1.5">
@@ -341,14 +339,15 @@ export function AuthScreen({ hasUsers, onAuthenticated }: AuthScreenProps) {
                 {step&&<button className="text-sm text-[var(--accent)]" type="button" onClick={restart}>Back to sign-in</button>}
               </section>}
               {mail && <section className="space-y-3">
-                <h2 className="text-xl font-semibold tracking-tight">{federated?"Verify your Drive account":"Verify your email"}</h2>
-                {federated&&<p className="text-sm break-words">{name} · 5 GB included</p>}
+                <h2 className="text-xl font-semibold tracking-tight">{linkIdentity?"Link your Drive account":federated?"Verify your Drive account":"Verify your email"}</h2>
+                {linkIdentity && <p className="text-sm">Verify your email to connect your existing Drive files to this f0undr account.</p>}
+                {federated&&!linkIdentity&&<p className="text-sm break-words">{name} · 5 GB included</p>}
                 <p className="text-sm break-words">Enter the six-digit code sent to {mail.email}. It expires in 10 minutes.</p>
                 <input autoFocus required aria-label="Email verification code" autoComplete="one-time-code" inputMode="numeric" maxLength={6}
                   className="w-full rounded-lg border border-[var(--line)] bg-[var(--bg)] text-[var(--ink)] p-3 text-center text-xl tracking-[0.3em]"
                   value={code} onChange={e=>setCode(e.target.value.replace(/[^0-9]/g,""))}/>
                 {federated ? <>
-                  {consent}
+                  {!linkIdentity && consent}
                   <div className="flex justify-between text-sm"><a className="underline" href="/">Cancel</a>
                     <button type="button" disabled={loading} className="underline" onClick={()=>submit(true)}>Resend code</button>
                   </div>
@@ -375,7 +374,7 @@ export function AuthScreen({ hasUsers, onAuthenticated }: AuthScreenProps) {
                   </>
                 ) : (
                   <>
-                    <span>{mail?(federated?"Verify and open Drive":"Verify email"):step?"Verify key and sign in":mode==="login"?"Continue":"Create account"}</span>
+                    <span>{mail?(linkIdentity?"Verify and link account":federated?"Verify and open Drive":"Verify email"):step?"Verify key and sign in":mode==="login"?"Continue":"Create account"}</span>
                     <ArrowRight className="w-4 h-4" aria-hidden="true" />
                   </>
                 )}
