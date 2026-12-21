@@ -33,7 +33,7 @@ export function AuthScreen({ hasUsers, onAuthenticated }: AuthScreenProps) {
   const [mail,setMail]=useState<{emailChallenge:string;email:string}|null>(null);
   const [code,setCode]=useState("");
   function restart(){
-    setMail(null);setCode("");
+    setMail(null);setCode("");setFederated(false);setLinkIdentity(false);
     setAppeal("");
     setStep(null);setPassword("");setAccountKey("");setVerified(false);
     setHuman(null);setRevision(n=>n+1);setError(null);
@@ -50,7 +50,8 @@ export function AuthScreen({ hasUsers, onAuthenticated }: AuthScreenProps) {
     if (status === "offline") setError("f0undr sign-in is not configured yet. Use your Drive password.");
     if (status === "ready") {
       setFederated(true);
-      setMode(sessionStorage.getItem("drive-mode") === "register" ? "register" : "login");
+      setMode("login");
+      void submit(true);
     }
     if (status) window.history.replaceState(null, "", window.location.pathname);
   }, []);
@@ -58,6 +59,11 @@ export function AuthScreen({ hasUsers, onAuthenticated }: AuthScreenProps) {
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (loading||(!step&&(mail?code.length!==6:!human))) return;
+    await submit(false);
+  }
+
+  async function submit(fromAccounts:boolean) {
+    if(loading)return;
     setLoading(true);
     setError(null);
     try {
@@ -65,7 +71,7 @@ export function AuthScreen({ hasUsers, onAuthenticated }: AuthScreenProps) {
         signal: AbortSignal.timeout(20000),
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(step ? {action:"key",linkIdentity,ticket:step.ticket,key:accountKey} : {
+        body: JSON.stringify(fromAccounts ? {action:"login",federated:true} : step ? {action:"key",linkIdentity,ticket:step.ticket,key:accountKey} : {
           action: mode, human, linkIdentity, emailChallenge:mail?.emailChallenge, code, federated,
           email,
           password,
@@ -77,12 +83,15 @@ export function AuthScreen({ hasUsers, onAuthenticated }: AuthScreenProps) {
       });
       const data = await res.json();
       if(res.status===202 && data.emailChallenge){
+        if(data.next==="register"){
+          setMode("register");setName(data.name);setEmail(data.email);
+          if(!mail){setMarketingOptIn(false);setAgeConfirmed(false);setAcceptedTerms(false);}
+        }
         setMail(data);setHuman(null);setCode("");return;
       }
-      if(data.next){
+      if(data.next==="link"){
         restart();setEmail(data.email);
-        if(data.next==="register"){setMode("register");setError("Finish creating your Drive account below.");}
-        else{setMode("login");setLinkIdentity(true);setFederated(false);}
+        setMode("login");setLinkIdentity(true);setFederated(false);
         return;
       }
       if(res.status===202&&data.ticket){
@@ -90,6 +99,7 @@ export function AuthScreen({ hasUsers, onAuthenticated }: AuthScreenProps) {
       }
       if(data.appealTicket){restart();setAppeal(data.appealTicket);setError(data.error);return;}
       if (!res.ok) {
+        if(fromAccounts && !mail)setFederated(false);
         if(data.restart)restart();
         else if(!step){setHuman(null);setRevision(n=>n+1)}
         else {setAccountKey("");}
@@ -100,17 +110,72 @@ export function AuthScreen({ hasUsers, onAuthenticated }: AuthScreenProps) {
       const listing=data.user.storageChosen ? fetch("/api/items?section=my-drive",{cache:"no-store",signal:AbortSignal.timeout(15000)}).catch(()=>null) : undefined;
       setVerified(true);
       if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-        await new Promise(resolve => window.setTimeout(resolve, 990));
+        await new Promise(resolve => window.setTimeout(resolve, 420));
       }
       onAuthenticated(data.user, data.usage,listing);
     } catch {
       if(!step){setHuman(null);setRevision(n=>n+1)}
+      if(fromAccounts && !mail)setFederated(false);
       setVerified(false);
       setError("Network error while authenticating.");
     } finally {
       setLoading(false);
     }
   }
+
+  const consent = mode === "register" && (
+                <div className="space-y-2.5 pt-1 text-xs text-[var(--ink-muted)]">
+                  <label className="flex items-start gap-2.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      required
+                      checked={ageConfirmed}
+                      onChange={(e) => setAgeConfirmed(e.target.checked)}
+                      className="mt-0.5 rounded border-[var(--line)]"
+                    />
+                    <span>
+                      I confirm I am at least 13 years old (or have verifiable parental/guardian consent).
+                    </span>
+                  </label>
+
+                  <label className="flex items-start gap-2.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      required
+                      checked={acceptedTerms}
+                      onChange={(e) => setAcceptedTerms(e.target.checked)}
+                      className="mt-0.5 rounded border-[var(--line)]"
+                    />
+                    <span>
+                      I agree to the{" "}
+                      <Link href="/privacy" className="text-[var(--accent)] underline">
+                        Privacy Policy
+                      </Link>
+                      ,{" "}
+                      <Link href="/terms" className="text-[var(--accent)] underline">
+                        Terms of Service
+                      </Link>
+                      , and{" "}
+                      <Link href="/refund" className="text-[var(--accent)] underline">
+                        Refund Policy
+                      </Link>
+                      , and grant a limited license to store and transmit my uploaded images and files solely to operate my Drive.
+                    </span>
+                  </label>
+
+                  <label className="flex items-start gap-2.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={marketingOptIn}
+                      onChange={(e) => setMarketingOptIn(e.target.checked)}
+                      className="mt-0.5 rounded border-[var(--line)]"
+                    />
+                    <span>
+                      Send me optional f0undr product updates. I can unsubscribe anytime.
+                    </span>
+                  </label>
+                </div>
+              );
 
   return (
     <div className="min-h-screen bg-[var(--bg)] flex flex-col">
@@ -163,7 +228,7 @@ export function AuthScreen({ hasUsers, onAuthenticated }: AuthScreenProps) {
               </div>
             )}
 
-            <div className="flex gap-2 p-1 rounded-lg bg-[var(--surface-muted)] mb-6" role="tablist">
+            {!federated && !linkIdentity && !step && !mail && <div className="flex gap-2 p-1 rounded-lg bg-[var(--surface-muted)] mb-6" role="tablist">
               <button
                 type="button"
                 role="tab"
@@ -196,13 +261,13 @@ export function AuthScreen({ hasUsers, onAuthenticated }: AuthScreenProps) {
               >
                 Create account
               </button>
-            </div>
+            </div>}
 
             {appeal?<div className="space-y-4"><p role="alert">{error}</p><ReviewForm ticket={appeal} done={restart}/></div>:<form onSubmit={handleSubmit} className="space-y-4" aria-busy={loading}>
-              {!mail && !step && <>
-              {linkIdentity?<p className="text-sm">Link {email} by confirming your Drive password. <a className="underline" href="/">Cancel</a></p>:federated ? <div className="flex justify-between text-sm">Using f0undr Accounts<a href="/">Use password</a></div> :
-                <a className="block rounded-lg border border-[var(--line)] py-3 text-center text-sm font-medium hover:bg-[var(--surface-muted)]" href="/api/auth/f0undr?start=1" onClick={() => sessionStorage.setItem("drive-mode", mode)}>
-                  {mode === "login" ? "Sign in" : "Sign up"} with f0undr
+              {!mail && !step && !federated && <>
+              {linkIdentity?<p className="text-sm">Link {email} by confirming your Drive password. <a className="underline" href="/">Cancel</a></p>:
+                <a className="block rounded-lg border border-[var(--line)] py-3 text-center text-sm font-medium hover:bg-[var(--surface-muted)]" href="/api/auth/f0undr?start=1">
+                  <span className="inline-flex items-center gap-2"><span aria-hidden="true" className="grid size-6 place-items-center rounded-md bg-[#64e6db] font-bold text-black">f.</span>Continue with f0undr</span>
                 </a>}
               {mode === "register" && (
                 <div>
@@ -264,59 +329,7 @@ export function AuthScreen({ hasUsers, onAuthenticated }: AuthScreenProps) {
 
               {mode==="login"&&<button type="button" className="block ml-auto text-sm font-medium hover:underline" onClick={()=>{restart();setRecover(true)}}>Forgot password?</button>}
               </>}
-              {mode === "register" && (
-                <div className="space-y-2.5 pt-1 text-xs text-[var(--ink-muted)]">
-                  <label className="flex items-start gap-2.5 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      required
-                      checked={ageConfirmed}
-                      onChange={(e) => setAgeConfirmed(e.target.checked)}
-                      className="mt-0.5 rounded border-[var(--line)]"
-                    />
-                    <span>
-                      I confirm I am at least 13 years old (or have verifiable parental/guardian consent).
-                    </span>
-                  </label>
-
-                  <label className="flex items-start gap-2.5 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      required
-                      checked={acceptedTerms}
-                      onChange={(e) => setAcceptedTerms(e.target.checked)}
-                      className="mt-0.5 rounded border-[var(--line)]"
-                    />
-                    <span>
-                      I agree to the{" "}
-                      <Link href="/privacy" className="text-[var(--accent)] underline">
-                        Privacy Policy
-                      </Link>
-                      ,{" "}
-                      <Link href="/terms" className="text-[var(--accent)] underline">
-                        Terms of Service
-                      </Link>
-                      , and{" "}
-                      <Link href="/refund" className="text-[var(--accent)] underline">
-                        Refund Policy
-                      </Link>
-                      , and grant a limited license to store and transmit my uploaded images and files solely to operate my Drive.
-                    </span>
-                  </label>
-
-                  <label className="flex items-start gap-2.5 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={marketingOptIn}
-                      onChange={(e) => setMarketingOptIn(e.target.checked)}
-                      className="mt-0.5 rounded border-[var(--line)]"
-                    />
-                    <span>
-                      Optional: Send me security and product updates from f0undr Team (unsubscribe anytime).
-                    </span>
-                  </label>
-                </div>
-              )}
+              {consent}
 
               </>}
               {!mail&&step&&<section className="space-y-3 fd-key-step">
@@ -328,14 +341,21 @@ export function AuthScreen({ hasUsers, onAuthenticated }: AuthScreenProps) {
                 {step&&<button className="text-sm text-[var(--accent)]" type="button" onClick={restart}>Back to sign-in</button>}
               </section>}
               {mail && <section className="space-y-3">
-                <h2 className="font-semibold">Verify your email</h2>
+                <h2 className="text-xl font-semibold tracking-tight">{federated?"Verify your Drive account":"Verify your email"}</h2>
+                {federated&&<p className="text-sm break-words">{name} · 5 GB included</p>}
                 <p className="text-sm break-words">Enter the six-digit code sent to {mail.email}. It expires in 10 minutes.</p>
                 <input autoFocus required aria-label="Email verification code" autoComplete="one-time-code" inputMode="numeric" maxLength={6}
                   className="w-full rounded-lg border border-[var(--line)] bg-[var(--bg)] text-[var(--ink)] p-3 text-center text-xl tracking-[0.3em]"
                   value={code} onChange={e=>setCode(e.target.value.replace(/[^0-9]/g,""))}/>
-                <button type="button" disabled={loading} className="text-sm underline" onClick={()=>{setMail(null);setCode("");setError(null);setRevision(n=>n+1)}}>Back to change email or request another code</button>
+                {federated ? <>
+                  {consent}
+                  <div className="flex justify-between text-sm"><a className="underline" href="/">Cancel</a>
+                    <button type="button" disabled={loading} className="underline" onClick={()=>submit(true)}>Resend code</button>
+                  </div>
+                </> : <button type="button" disabled={loading} className="text-sm underline" onClick={()=>{setMail(null);setCode("");setError(null);setRevision(n=>n+1)}}>Back to change email or request another code</button>}
               </section>}
-              {!mail&&!step&&<HumanCheck key={revision} purpose="auth" onChange={setHuman}/>}
+              {federated&&!mail&&!step&&<p role="status" className="py-4 text-center text-sm">Connecting to f0undr Drive…</p>}
+              {!federated&&!mail&&!step&&<HumanCheck key={revision} purpose="auth" onChange={setHuman}/>}
               {error && (
                 <div role="alert" className="flex items-center gap-3 p-3 rounded-lg bg-[var(--danger-soft)] text-[var(--danger)] text-sm">
                   <AuthMark state="failed" />
@@ -343,7 +363,7 @@ export function AuthScreen({ hasUsers, onAuthenticated }: AuthScreenProps) {
                 </div>
               )}
 
-              <button
+              {(!federated||mail||step)&&<button
                 type="submit"
                 disabled={loading||(!step&&(mail?code.length!==6:!human))}
                 className="w-full py-2.5 px-4 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-sm font-medium flex items-center justify-center gap-2 disabled:opacity-60 transition-colors"
@@ -355,11 +375,11 @@ export function AuthScreen({ hasUsers, onAuthenticated }: AuthScreenProps) {
                   </>
                 ) : (
                   <>
-                    <span>{mail?"Verify email":step?"Verify key and sign in":mode==="login"?"Continue":"Create account"}</span>
+                    <span>{mail?(federated?"Verify and open Drive":"Verify email"):step?"Verify key and sign in":mode==="login"?"Continue":"Create account"}</span>
                     <ArrowRight className="w-4 h-4" aria-hidden="true" />
                   </>
                 )}
-              </button>
+              </button>}
             </form>}
             </>}
           </div>

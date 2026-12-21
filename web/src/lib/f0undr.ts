@@ -10,7 +10,7 @@ function signature(value: string) {
 }
 
 export function sealIdentity(token: string) {
-  const value = (Date.now() + 300000) + ":" + token;
+  const value = (Date.now() + 600000) + ":" + token;
   return signature(value) + ":" + value;
 }
 
@@ -29,5 +29,10 @@ export async function identity(req: NextRequest) {
   if (!response.ok) return null;
   const user = await response.json();
   if (typeof user.sub !== "string" || !user.sub || typeof user.email !== "string" || !user.email || user.email_verified !== true) return null;
-  return { sub: user.sub, email: user.email.trim().toLowerCase() as string };
+  const email = user.email.trim().toLowerCase();
+  const display = [user.name, user.display_name, user.full_name, user.preferred_username].find(
+    value => typeof value === "string" && value.trim()
+  );
+  return { sub: user.sub, email, name: (display || email.split("@")[0]).trim().slice(0,80) as string };
+
 }

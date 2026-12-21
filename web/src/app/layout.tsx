@@ -16,9 +16,6 @@ export const metadata: Metadata = {
   creator: "f0undr Team",
   publisher: "f0undr",
   applicationName: "f0undr Drive",
-  alternates: {
-    canonical: SITE_URL,
-  },
   openGraph: {
     type: "website",
     locale: "en_US",

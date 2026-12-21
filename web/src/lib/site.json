@@ -1,0 +1,89 @@
+{
+  "name": "f0undr Drive",
+  "logo": "/drive-mail.png",
+  "tag": "Your files in one place",
+  "description": "Store files in the cloud, organize folders, preview documents and share files with people you choose using f0undr Drive.",
+  "topics": [
+    [
+      "getting-started",
+      "Get started",
+      "Open a Drive workspace with your f0undr account or a Drive password.",
+      "Choose Continue with f0undr to select an account. Review the permissions and enter the email code if you are creating a new workspace.",
+      "If you already have a Drive account at that email, confirm your existing Drive password to link it. Your account key is still required if you enabled one.",
+      "/",
+      "Open Drive"
+    ],
+    [
+      "upload",
+      "Upload files and folders",
+      "Move files or a whole folder into your cloud storage.",
+      "Open My Drive and choose a destination folder. Select Upload for individual files or Upload folder for an existing folder on your computer.",
+      "Wait for the transfer to finish before closing the tab. If a transfer stops, check the available space in Drive settings and your connection.",
+      "/",
+      "Upload in Drive"
+    ],
+    [
+      "organize",
+      "Organize your files",
+      "Use folders, stars and descriptions to find files faster.",
+      "Create a folder for a project and give it a short, distinct name. Add descriptions to files and folders to record details that filenames leave out.",
+      "Star frequently used items for quick access. Use search when you remember a name or description but have forgotten the folder.",
+      "/",
+      "Organize files"
+    ],
+    [
+      "sharing",
+      "Share files",
+      "Share a file or folder by email or create a link for a recipient.",
+      "Open the item’s sharing controls and choose a specific account for private collaboration. Check the folder contents before sharing a whole folder.",
+      "For a link, review the available restrictions before copying it. Remove the link when access is no longer needed.",
+      "/",
+      "Open sharing controls in Drive"
+    ],
+    [
+      "storage",
+      "Storage plans",
+      "Check your usage and request more room for your files.",
+      "Open Drive settings and select Storage to compare used space with your quota. The standard choices are 1 GB and 5 GB.",
+      "If you need 25 GB, 100 GB or 500 GB, select a size and explain what you plan to store. Your current quota stays in place while an administrator reviews the request.",
+      "/",
+      "Manage storage in Drive"
+    ],
+    [
+      "security",
+      "Account security",
+      "Change your Drive password and review your account key and devices.",
+      "Open Drive settings and select Security. To change your Drive password, enter your current and new passwords and verify the code sent to your inbox.",
+      "An optional account key adds a separate check at sign-in. Save it securely before enabling it. You can review signed-in devices in the same section.",
+      "/",
+      "Open Drive"
+    ]
+  ],
+  "faq": [
+    [
+      "How much storage can I choose?",
+      "Drive offers 1 GB and 5 GB options. Requests for 25 GB, 100 GB or 500 GB require administrator approval."
+    ],
+    [
+      "Can I share a folder?",
+      "Yes. Open the folder’s sharing controls and choose the person who should have access."
+    ],
+    [
+      "Do I need a separate Drive password?",
+      "New users who continue with f0undr can create a linked Drive account without choosing another password. Existing Drive accounts require confirmation before linking."
+    ]
+  ],
+  "extra": [
+    "privacy",
+    "terms",
+    "cookie-policy",
+    "refund"
+  ],
+  "hidden": [
+    "/admin",
+    "/s/",
+    "/request",
+    "/unsubscribe"
+  ],
+  "site": "https://drive.f0undrteam.site"
+}

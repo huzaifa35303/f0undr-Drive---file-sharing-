@@ -36,7 +36,7 @@ export async function GET(req: NextRequest) {
     if (!access_token) return failure;
     const response = NextResponse.redirect(new URL("/?identity=ready",origin));
     response.cookies.delete("drive_flow");
-    response.cookies.set(identityCookie,sealIdentity(access_token),options);
+    response.cookies.set(identityCookie,sealIdentity(access_token),{...options,maxAge:600});
     return response;
   } catch {
     return failure;

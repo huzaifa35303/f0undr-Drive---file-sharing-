@@ -5,6 +5,7 @@ import type { Metadata } from "next";
 import { LegalFooter } from "@/components/LegalFooter";
 
 export const metadata: Metadata = {
+  alternates: { canonical: "/cookie-policy" },
   title: "Cookie Policy — f0undr Drive by f0undr Team",
   description: "Essential cookies and local storage used by f0undr Drive.",
 };

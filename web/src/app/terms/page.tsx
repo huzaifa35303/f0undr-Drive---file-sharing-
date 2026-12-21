@@ -5,6 +5,7 @@ import type { Metadata } from "next";
 import { LegalFooter } from "@/components/LegalFooter";
 
 export const metadata: Metadata = {
+  alternates: { canonical: "/terms" },
   title: "Terms of Service — f0undr Drive by f0undr Team",
   description: "Ownership, limited license to store and display images/files, transparent quotas, and acceptable use.",
 };

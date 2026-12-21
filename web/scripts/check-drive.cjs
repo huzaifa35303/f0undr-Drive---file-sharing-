@@ -18,6 +18,7 @@ process.env.DRIVE_EMAIL_FROM="test@example.test";
 const background=[];
 require("next/server").after=callback=>background.push(callback());
 let mailCode,lastSubject;
+let identityVerified=true;
 let identityEmail="key@example.test";
 const origin="http://localhost:3030";
 global.fetch=async (url,opts={})=>{
@@ -32,7 +33,7 @@ global.fetch=async (url,opts={})=>{
    assert.ok(fs.existsSync(path.join(src,"../public/drive-mail.png")));
    return Response.json({id:"test"});
  }
- if(url==="https://identity.example.test/oauth/userinfo")return Response.json({sub:"fixture-subject",email:identityEmail,email_verified:true});
+ if(url==="https://identity.example.test/oauth/userinfo")return Response.json({sub:identityEmail==="new@example.test"?"new-subject":"fixture-subject",name:"Sam Rivera",email:identityEmail,email_verified:identityVerified});
  const req=new NextRequest(url,opts);
  let route=req.nextUrl.pathname.slice(5);
  const params={};
@@ -142,9 +143,27 @@ async function main(){
  assert.equal(wrong.headers.get("set-cookie"),null);
  const idProvider=require(src+"/lib/f0undr");
  const cookie={cookie:idProvider.identityCookie+"="+idProvider.sealIdentity("fixture")};
- const external=async()=>call("auth",{action:"login",federated:true,human:await proof()},cookie);
+ const external=async()=>call("auth",{action:"login",federated:true},cookie);
  identityEmail="new@example.test";
- assert.equal((await (await external()).json()).next,"register");
+ identityVerified=false;
+ assert.equal((await external()).status,401);
+ identityVerified=true;
+ const invite=await (await external()).json();
+ assert.equal(invite.next,"register");
+ assert.ok(invite.emailChallenge&&!invite.token);
+ const finish={action:"register",federated:true,ageConfirmed:true,acceptedTerms:true,name:"Untrusted",email:"other@example.test"};
+ assert.equal((await call("auth",finish,cookie)).status,400);
+ assert.equal((await call("auth",{...finish,acceptedTerms:false},cookie)).status,400);
+ const verify={...finish,emailChallenge:invite.emailChallenge,code:mailCode};
+ assert.equal((await call("auth",{...verify,code:"000000"},cookie)).status,400);
+ const newAccount=await (await call("auth",verify,cookie)).json();
+ assert.equal(newAccount.user.name,"Sam Rivera");
+ assert.equal(newAccount.user.email,identityEmail);
+ assert.equal(newAccount.user.marketingOptIn,false);
+ assert.equal(newAccount.user.storageChosen,true);
+ assert.equal(newAccount.user.storageQuotaBytes,5*1024**3);
+ assert.equal((await call("auth",verify,cookie)).status,400);
+ assert.equal((await (await external()).json()).user.id,newAccount.user.id);
  identityEmail=credentials.email;
  assert.equal((await (await external()).json()).next,"link");
  const valid=await call("auth",{action:"key",ticket:step.ticket,key,linkIdentity:true},cookie);

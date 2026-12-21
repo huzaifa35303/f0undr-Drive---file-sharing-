@@ -5,6 +5,7 @@ import type { Metadata } from "next";
 import { LegalFooter } from "@/components/LegalFooter";
 
 export const metadata: Metadata = {
+  alternates: { canonical: "/refund" },
   title: "Refund Policy — f0undr Drive by f0undr Team",
   description: "Transparent refund and cancellation terms for paid f0undr Team storage or custom deployments.",
 };

@@ -74,31 +74,32 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Email and password are required." }, { status: 400 });
     }
 
-    const purpose = "mail:"+body.action+":"+email;
-    const submitted = !verifiedId && !account && body.emailChallenge;
+    const purpose = account ? "drive-enroll:"+JSON.stringify([account.sub,email]) : "mail:"+body.action+":"+email;
+    const submitted = !verifiedId && (!account || body.action==="register") && body.emailChallenge;
     if (!verifiedId) {
       if (submitted && !await consumeCode(submitted,purpose,body.code))
         return NextResponse.json({error:"Incorrect or expired code. After five attempts, request a new code."},{status:400});
-      if (!submitted && !await checkHuman(body.human,"auth")) return NextResponse.json({error:"Human check incorrect or expired. Try the new question."},{status:400});
+      if (!account && !submitted && !await checkHuman(body.human,"auth")) return NextResponse.json({error:"Human check incorrect or expired. Try the new question."},{status:400});
       if (!await checkLimit("password:"+email,15)) return NextResponse.json({error:"Too many attempts. Try again in 10 minutes."},{status:429});
     }
     if (body.action === "register") {
+      if (account && !submitted) return NextResponse.json({error:"Verify your Drive email first."},{status:400});
       const error=(body.key || body.confirmKey) ? keyError(body.key,body.confirmKey,password) : null;
       if(error)return NextResponse.json({error},{status:400});
-      const name = (body.name ?? "").trim();
+      const name = account?.name ?? (body.name ?? "").trim();
       if (!name) {
         return NextResponse.json({ error: "Full name is required." }, { status: 400 });
       }
       if (password.length < 8) {
         return NextResponse.json({ error: "Password must be at least 8 characters." }, { status: 400 });
       }
-      if (!body.ageConfirmed) {
+      if (body.ageConfirmed !== true) {
         return NextResponse.json(
           { error: "Age confirmation (13+ or parental consent) is required." },
           { status: 400 }
         );
       }
-      if (!body.acceptedTerms) {
+      if (body.acceptedTerms !== true) {
         return NextResponse.json(
           { error: "You must consent to the Privacy Policy, Terms of Service, and storage license." },
           { status: 400 }
@@ -120,12 +121,13 @@ export async function POST(req: NextRequest) {
       const userId = crypto.randomUUID();
       const now = new Date().toISOString();
       const quota = 5 * 1024 * 1024 * 1024;
+      const choice = account ? JSON.stringify({id:crypto.randomUUID(),gb:5,status:"active",reason:"",requestedAt:now}) : null;
       const marketingOptIn = body.marketingOptIn === true ? 1 : 0;
 
       await db.execute(
-        `INSERT INTO users (verified_email, foundr_subject, id, email, name, password_hash, account_key_hash, key_changed, role, storage_quota_bytes, age_confirmed, accepted_terms_at, marketing_opt_in, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`,
-        [email, account?.sub ?? null, userId, email, name, hashPassword(password), body.key ? hashPassword(body.key) : null, body.key ? Date.now() : null, assignedRole, quota, now, marketingOptIn, now]
+        `INSERT INTO users (storage_choice, verified_email, foundr_subject, id, email, name, password_hash, account_key_hash, key_changed, role, storage_quota_bytes, age_confirmed, accepted_terms_at, marketing_opt_in, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`,
+        [choice, email, account?.sub ?? null, userId, email, name, hashPassword(password), body.key ? hashPassword(body.key) : null, body.key ? Date.now() : null, assignedRole, quota, now, marketingOptIn, now]
       );
 
       await logSystemEvent(userId, "account_created", `Registered ${assignedRole} account (${email})`);
@@ -136,7 +138,7 @@ export async function POST(req: NextRequest) {
         email,
         name,
         role: assignedRole as "admin" | "user",
-        storageChosen: false,
+        storageChosen: Boolean(choice),
         storageQuotaBytes: quota,
         marketingOptIn: marketingOptIn === 1,
         createdAt: now,
@@ -177,7 +179,10 @@ export async function POST(req: NextRequest) {
     if(account&&!row){
       const existing=await db.queryOne<{foundr_subject:string|null}>("SELECT foundr_subject FROM users WHERE email=?",[account.email]);
       if(existing?.foundr_subject)return NextResponse.json({error:"Use the original linked account or your Drive password."},{status:409});
-      return NextResponse.json({next:existing?"link":"register",email:account.email},{status:409});
+      if (existing) return NextResponse.json({next:"link",email:account.email},{status:409});
+      const sent = await sendCode(account.email,purpose);
+      if (!sent.ok) return sent;
+      return NextResponse.json({...await sent.json(),name:account.name,next:"register"},{status:202,headers:{"Cache-Control":"no-store"}});
     }
     if (!row || (!verifiedId && !account && !verifyPassword(password, row.password_hash))) {
       return NextResponse.json({ error: "Invalid email or password." }, { status: 401 });
