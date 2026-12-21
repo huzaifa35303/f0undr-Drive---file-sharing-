@@ -3,7 +3,7 @@ import {useEffect,useState} from "react";
 import {RefreshCw,ShieldCheck} from "lucide-react";
 
 export type Proof={id:string;answer:string};
-export function HumanCheck({purpose,onChange}:{purpose:"auth"|"account-delete";onChange:(value:Proof|null)=>void}){
+export function HumanCheck({purpose,onChange}:{purpose:"auth"|"account-delete"|"password-reset";onChange:(value:Proof|null)=>void}){
   const [question,setQuestion]=useState<{id:string;question:string}>();
   const [error,setError]=useState("");
   const [revision,setRevision]=useState(0);

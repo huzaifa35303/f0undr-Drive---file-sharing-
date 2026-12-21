@@ -18,7 +18,7 @@ export async function GET(req:NextRequest){
   const [account,devices,events]=await Promise.all([
     db.queryOne<{key_changed:number;enabled:number}>("SELECT key_changed, CASE WHEN account_key_hash IS NULL THEN 0 ELSE 1 END AS enabled FROM users WHERE id=?",[user.id]),
     db.queryAll("SELECT id,device,created_at,expires_at,CASE WHEN token_hash=? THEN 1 ELSE 0 END AS here FROM sessions WHERE user_id=? AND expires_at>? AND epoch=(SELECT epoch FROM users WHERE id=?) ORDER BY created_at DESC",[current(req),user.id,new Date().toISOString(),user.id]),
-    db.queryAll("SELECT id,event,message,created_at FROM system_logs WHERE user_id=? AND event IN ('login','key_changed','key_locked','incorrect_key','device_removed','access_decision','account_created') ORDER BY created_at DESC LIMIT 20",[user.id])
+    db.queryAll("SELECT id,event,message,created_at FROM system_logs WHERE user_id=? AND event IN ('login','password_changed','key_changed','key_locked','incorrect_key','device_removed','access_decision','account_created') ORDER BY created_at DESC LIMIT 20",[user.id])
   ]);
   return Response.json({keyEnabled:!!Number(account?.enabled),nextChange:Number(account?.key_changed)+week,devices,events});
 }

@@ -1,15 +1,17 @@
-export function verificationMessage(code: string) {
-  const subject = "Your f0undr Drive verification code";
+export function verificationMessage(code: string, reset = false) {
+  const heading = reset ? "Reset your password" : "Verify your email";
+  const instruction = reset ? "Enter this code in Drive to reset your password." : "Enter this code in Drive to verify your email.";
+  const subject = reset ? "Reset your f0undr Drive password" : "Your f0undr Drive verification code";
   const text = [
     "f0undr Drive",
-    "Enter this code in Drive to verify your email.",
+    instruction,
     code,
     "This code expires in 10 minutes. Never share it with anyone.",
     "If you didn’t request this code, you can ignore this email.",
   ].join("\n\n");
 
-  return renderMessage(subject, text, "Your one-time code expires in 10 minutes.", `          <h1 style="margin:30px 0 8px;font-size:25px;line-height:32px;letter-spacing:-0.7px">Verify your email</h1>
-          <p style="margin:0 0 22px;color:#505056;font-size:15px;line-height:23px">Enter this code in Drive to continue.</p>
+  return renderMessage(subject, text, "Your one-time code expires in 10 minutes.", `          <h1 style="margin:30px 0 8px;font-size:25px;line-height:32px;letter-spacing:-0.7px">${heading}</h1>
+          <p style="margin:0 0 22px;color:#505056;font-size:15px;line-height:23px">${instruction}</p>
           <div dir="ltr" style="padding:18px 0;background:#f5f5f4;border:1px solid #e5e5e4;border-radius:12px;text-align:center;font:bold 36px/46px 'Courier New',monospace;letter-spacing:5px">${code}</div>
           <p style="margin:12px 0 26px;text-align:center;color:#505056;font-size:14px;line-height:21px">Expires in <strong>10 minutes</strong></p>
           <p style="margin:0;padding-top:20px;border-top:1px solid #e8e8e7;font-size:13px;line-height:21px;color:#606067">Never share this code with anyone, including f0undr support. If you didn’t request it, you can ignore this email.</p>

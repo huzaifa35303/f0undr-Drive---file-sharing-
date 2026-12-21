@@ -1341,7 +1341,7 @@ export function DriveWorkspace({ user, initialUsage, initialListing, onLogout, o
 
 
 
-      <AccountModal onUsage={setUsage}
+      <AccountModal usage={usage} onUsage={setUsage}
         open={accountOpen}
         user={user}
         onClose={() => setAccountOpen(false)}

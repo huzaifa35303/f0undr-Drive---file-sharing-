@@ -2,6 +2,7 @@
 
 import { ScanSuccess } from "./DriveLoaders";
 import {ReviewForm} from "./Security";
+import { PasswordForm } from "./PasswordForm";
 import React, { useState } from "react";
 import Link from "next/link";
 import { ArrowRight, Lock, Mail, ShieldCheck, User } from "lucide-react";
@@ -16,6 +17,7 @@ interface AuthScreenProps {
 }
 
 export function AuthScreen({ hasUsers, onAuthenticated }: AuthScreenProps) {
+  const [recover,setRecover]=useState(false);
   const [mode, setMode] = useState<"login" | "register">(hasUsers ? "login" : "register");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -151,6 +153,7 @@ export function AuthScreen({ hasUsers, onAuthenticated }: AuthScreenProps) {
 
         <div className="lg:w-1/2 flex items-center justify-center p-6 sm:p-12">
           <div className="w-full max-w-md bg-[var(--surface)] border border-[var(--line)] rounded-2xl p-6 sm:p-8 shadow-sm">
+            {recover ? <PasswordForm email={email} back={()=>{restart();setRecover(false)}}/> : <>
             {!hasUsers && (
               <div className="mb-5 p-3.5 rounded-xl bg-[var(--accent-soft)] border border-[var(--accent)]/25 text-xs text-[var(--ink)] flex items-start gap-2.5">
                 <ShieldCheck className="w-4 h-4 text-[var(--accent)] shrink-0 mt-0.5" aria-hidden="true" />
@@ -259,6 +262,7 @@ export function AuthScreen({ hasUsers, onAuthenticated }: AuthScreenProps) {
                 </div>
               </div>
 
+              {mode==="login"&&<button type="button" className="block ml-auto text-sm font-medium hover:underline" onClick={()=>{restart();setRecover(true)}}>Forgot password?</button>}
               </>}
               {mode === "register" && (
                 <div className="space-y-2.5 pt-1 text-xs text-[var(--ink-muted)]">
@@ -357,6 +361,7 @@ export function AuthScreen({ hasUsers, onAuthenticated }: AuthScreenProps) {
                 )}
               </button>
             </form>}
+            </>}
           </div>
         </div>
       </div>
