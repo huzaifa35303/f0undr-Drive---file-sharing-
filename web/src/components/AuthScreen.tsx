@@ -308,7 +308,7 @@ export function AuthScreen({ hasUsers, onAuthenticated }: AuthScreenProps) {
 
               <div>
                 <label htmlFor="auth-password" className="block text-sm font-medium text-[var(--ink)] mb-1.5">
-                  Password
+                  {mode === "login" ? "Drive or linked f0undr password" : "Create a Drive password"}
                 </label>
                 <div className="relative">
                   <Lock className="w-4 h-4 text-[var(--ink-muted)] absolute left-3 top-3" aria-hidden="true" />
@@ -319,13 +319,21 @@ export function AuthScreen({ hasUsers, onAuthenticated }: AuthScreenProps) {
                     minLength={8}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Minimum 8 characters"
+                    autoComplete={mode === "login" ? "current-password" : "new-password"}
+                    placeholder={mode === "login" ? "Enter your password" : "Minimum 8 characters"}
                     className="w-full pl-9 pr-3 py-2.5 text-sm rounded-lg border border-[var(--line)] bg-[var(--surface)] text-[var(--ink)]"
                   />
                 </div>
               </div>
 
-              {mode==="login"&&<button type="button" className="block ml-auto text-sm font-medium hover:underline" onClick={()=>{restart();setRecover(true)}}>Forgot password?</button>}
+
+              {mode==="login" && <div className="space-y-2 text-xs text-[var(--ink-muted)]">
+                <p>Signed up with f0undr? Use your current f0undr password. Accounts checks it for linked emails.</p>
+                <div className="flex flex-wrap justify-between gap-2">
+                  <button type="button" className="underline" onClick={()=>{restart();setRecover(true)}}>Reset Drive password</button>
+                  <a className="underline" href="https://accounts.f0undrteam.site/forgot-password">Reset f0undr password</a>
+                </div>
+              </div>}
               </>}
               {consent}
 

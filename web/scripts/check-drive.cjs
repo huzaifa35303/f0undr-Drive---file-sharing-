@@ -19,9 +19,19 @@ const background=[];
 require("next/server").after=callback=>background.push(callback());
 let mailCode,lastSubject;
 let identityVerified=true;
+let accountPassword="fixture-secret-1", accountMfa=false, accountSubject="new-subject", accountChecks=0;
 let identityEmail="key@example.test";
 const origin="http://localhost:3030";
 global.fetch=async (url,opts={})=>{
+
+ if(url==="https://accounts.f0undrteam.site/api/auth/login"){
+   accountChecks++;
+   assert.equal(opts.headers["X-f0undr-login"],"drive");
+   assert.equal(opts.redirect,"error");
+   const {email,password}=JSON.parse(opts.body);
+   if(password!==accountPassword)return Response.json({ok:false},{status:401});
+   return Response.json({ok:true,userId:accountSubject,verifiedEmail:email,mfaRequired:accountMfa});
+ }
  if(url==="https://api.resend.com/emails"){
    const message=JSON.parse(opts.body);
    lastSubject=message.subject;
@@ -164,6 +174,22 @@ async function main(){
  assert.equal(newAccount.user.storageQuotaBytes,5*1024**3);
  assert.equal((await call("auth",verify,cookie)).status,400);
  assert.equal((await (await external()).json()).user.id,newAccount.user.id);
+
+ const direct=async(password,email=identityEmail)=>call("auth",{action:"login",email,password,human:await proof()});
+ assert.equal((await direct(accountPassword,credentials.email)).status,401);
+ assert.equal(accountChecks,0);
+ assert.equal((await (await direct(accountPassword)).json()).user.id,newAccount.user.id);
+ const oldAccountPassword=accountPassword;
+ accountPassword="fixture-secret-2";
+ assert.equal((await direct(oldAccountPassword)).status,401);
+ accountMfa=true;
+ assert.equal((await direct(accountPassword)).status,403);
+ accountMfa=false;
+ accountSubject="different-subject";
+ assert.equal((await direct(accountPassword)).status,401);
+ accountSubject="new-subject";
+ assert.equal((await (await direct(accountPassword)).json()).user.id,newAccount.user.id);
+ console.log("PASS: linked password sign-in, rotation, identity mismatch, MFA and manual isolation");
  identityEmail=credentials.email;
  const linkInvite=await (await external()).json();
  assert.equal(linkInvite.next,"link");

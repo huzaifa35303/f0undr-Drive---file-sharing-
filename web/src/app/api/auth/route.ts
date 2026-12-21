@@ -1,5 +1,5 @@
 import { consumeCode, sendCode } from "@/lib/emailVerification";
-import { identity, identityCookie } from "@/lib/f0undr";
+import { checkAccountsPassword, identity, identityCookie } from "@/lib/f0undr";
 import { checkHuman, checkLimit, finishKey, issueStep, keyError } from "@/lib/verification";
 import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
@@ -167,6 +167,7 @@ export async function POST(req: NextRequest) {
     const row = await db.queryOne<{
       id: string;
       verified_email: string|null;
+      foundr_subject: string|null;
       email: string;
       name: string;
       role: string;
@@ -178,7 +179,7 @@ export async function POST(req: NextRequest) {
       marketing_opt_in: number;
       created_at: string;
     }>(
-      "SELECT id, verified_email, email, name, role, password_hash, account_key_hash, epoch, access_state, decision, storage_choice, storage_quota_bytes, marketing_opt_in, created_at FROM users WHERE " + (verifiedId ? "id = ?" : linking ? "email = ? AND foundr_subject IS NULL" : account ? "foundr_subject = ?" : "email = ?"),
+      "SELECT id, foundr_subject, verified_email, email, name, role, password_hash, account_key_hash, epoch, access_state, decision, storage_choice, storage_quota_bytes, marketing_opt_in, created_at FROM users WHERE " + (verifiedId ? "id = ?" : linking ? "email = ? AND foundr_subject IS NULL" : account ? "foundr_subject = ?" : "email = ?"),
       [verifiedId ?? (linking ? email : account?.sub ?? email)]
     );
 
@@ -191,8 +192,16 @@ export async function POST(req: NextRequest) {
       if (!sent.ok) return sent;
       return NextResponse.json({...await sent.json(),name:account.name,next:existing ? "link" : "register"},{status:202,headers:{"Cache-Control":"no-store"}});
     }
-    if (!row || (!verifiedId && !account && !verifyPassword(password, row.password_hash))) {
-      return NextResponse.json({ error: "Invalid email or password." }, { status: 401 });
+
+    const invalid = () => NextResponse.json({ error: "Invalid email or password." }, { status: 401 });
+    if (!row) return invalid();
+    if (!verifiedId && !account && !verifyPassword(password, row.password_hash)) {
+      if (!row.foundr_subject || row.verified_email !== row.email) return invalid();
+      const result = await checkAccountsPassword(row.email, password, row.foundr_subject);
+      if (result === "limited") return NextResponse.json({error:"Too many attempts. Try again later."},{status:429});
+      if (result === "unavailable") return NextResponse.json({error:"Accounts is unavailable. Please try again later."},{status:503});
+      if (result === "mfa") return NextResponse.json({error:"Choose Continue with f0undr to complete two-step verification."},{status:403});
+      if (result !== "verified") return invalid();
     }
 
     if (row.verified_email !== row.email) {

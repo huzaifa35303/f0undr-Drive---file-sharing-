@@ -70,7 +70,7 @@
     ],
     [
       "Do I need a separate Drive password?",
-      "New users who continue with f0undr can create a linked Drive account without choosing another password. Existing Drive accounts require confirmation before linking."
+      "If you signed up with f0undr, enter your email and current f0undr password in Drive. Use Continue with f0undr for two-step verification. Manual signup requires a separate Drive password. Existing Drive accounts require confirmation before linking."
     ]
   ],
   "extra": [
