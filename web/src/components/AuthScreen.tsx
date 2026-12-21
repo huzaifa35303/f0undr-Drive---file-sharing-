@@ -30,7 +30,10 @@ export function AuthScreen({ hasUsers, onAuthenticated }: AuthScreenProps) {
   const [revision,setRevision]=useState(0);
   const creating=mode==="register"||step?.setup;
   const [appeal,setAppeal]=useState("");
+  const [mail,setMail]=useState<{emailChallenge:string;email:string}|null>(null);
+  const [code,setCode]=useState("");
   function restart(){
+    setMail(null);setCode("");
     setAppeal("");
     setStep(null);setPassword("");setAccountKey("");setRepeat("");setVerified(false);
     setHuman(null);setRevision(n=>n+1);setError(null);
@@ -54,7 +57,7 @@ export function AuthScreen({ hasUsers, onAuthenticated }: AuthScreenProps) {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (loading||(!step&&!human)) return;
+    if (loading||(!step&&(mail?code.length!==6:!human))) return;
     if(creating&&accountKey===password){setError("Choose a key different from your password.");return}
     if(creating&&accountKey!==repeat){setError("Your account keys do not match.");return}
     setLoading(true);
@@ -65,7 +68,7 @@ export function AuthScreen({ hasUsers, onAuthenticated }: AuthScreenProps) {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(step ? {action:"key",linkIdentity,ticket:step.ticket,key:accountKey,confirmKey:repeat} : {
-          action: mode, human, federated, key:accountKey, confirmKey:repeat,
+          action: mode, human, linkIdentity, emailChallenge:mail?.emailChallenge, code, federated, key:accountKey, confirmKey:repeat,
           email,
           password,
           name,
@@ -75,6 +78,9 @@ export function AuthScreen({ hasUsers, onAuthenticated }: AuthScreenProps) {
         }),
       });
       const data = await res.json();
+      if(res.status===202 && data.emailChallenge){
+        setMail(data);setHuman(null);setCode("");return;
+      }
       if(data.next){
         restart();setEmail(data.email);
         if(data.next==="register"){setMode("register");setError("Finish creating your Drive account below.");}
@@ -82,7 +88,7 @@ export function AuthScreen({ hasUsers, onAuthenticated }: AuthScreenProps) {
         return;
       }
       if(res.status===202&&data.ticket){
-        setStep({ticket:data.ticket,setup:data.setup});setPassword("");setHuman(null);return;
+        setMail(null);setCode("");setStep({ticket:data.ticket,setup:data.setup});setPassword("");setHuman(null);return;
       }
       if(data.appealTicket){restart();setAppeal(data.appealTicket);setError(data.error);return;}
       if (!res.ok) {
@@ -194,7 +200,7 @@ export function AuthScreen({ hasUsers, onAuthenticated }: AuthScreenProps) {
             </div>
 
             {appeal?<div className="space-y-4"><p role="alert">{error}</p><ReviewForm ticket={appeal} done={restart}/></div>:<form onSubmit={handleSubmit} className="space-y-4" aria-busy={loading}>
-              {!step && <>
+              {!mail && !step && <>
               {linkIdentity?<p className="text-sm">Link {email} by confirming your Drive password and account key. <a className="underline" href="/">Cancel</a></p>:federated ? <div className="flex justify-between text-sm">Using f0undr Accounts<a href="/">Use password</a></div> :
                 <a className="block rounded-lg border border-[var(--line)] py-3 text-center text-sm font-medium hover:bg-[var(--surface-muted)]" href="/api/auth/f0undr?start=1" onClick={() => sessionStorage.setItem("drive-mode", mode)}>
                   {mode === "login" ? "Sign in" : "Sign up"} with f0undr
@@ -313,7 +319,7 @@ export function AuthScreen({ hasUsers, onAuthenticated }: AuthScreenProps) {
               )}
 
               </>}
-              {(step||mode==="register")&&<section className="space-y-3 fd-key-step">
+              {!mail&&(step||mode==="register")&&<section className="space-y-3 fd-key-step">
                 <h2 className="font-semibold">{creating?"Create your account key":"Enter your account key"}</h2>
                 <p className="text-xs text-[var(--ink-muted)]">{creating?"Use 12–128 characters, different from your password. Save this key in a password manager. You’ll need it every time you sign in. You can change it after seven days. There is no self-service recovery.":"Enter your Drive account key. Three incorrect attempts lock your account for review."}</p>
                 <label className="block text-sm">Account key
@@ -324,7 +330,15 @@ export function AuthScreen({ hasUsers, onAuthenticated }: AuthScreenProps) {
                 </label>}
                 {step&&<button className="text-sm text-[var(--accent)]" type="button" onClick={restart}>Back to sign-in</button>}
               </section>}
-              {!step&&<HumanCheck key={revision} purpose="auth" onChange={setHuman}/>}
+              {mail && <section className="space-y-3">
+                <h2 className="font-semibold">Verify your email</h2>
+                <p className="text-sm break-words">Enter the six-digit code sent to {mail.email}. It expires in 10 minutes.</p>
+                <input autoFocus required aria-label="Email verification code" autoComplete="one-time-code" inputMode="numeric" maxLength={6}
+                  className="w-full rounded-lg border border-[var(--line)] bg-[var(--bg)] text-[var(--ink)] p-3 text-center text-xl tracking-[0.3em]"
+                  value={code} onChange={e=>setCode(e.target.value.replace(/[^0-9]/g,""))}/>
+                <button type="button" disabled={loading} className="text-sm underline" onClick={()=>{setMail(null);setCode("");setError(null);setRevision(n=>n+1)}}>Back to change email or request another code</button>
+              </section>}
+              {!mail&&!step&&<HumanCheck key={revision} purpose="auth" onChange={setHuman}/>}
               {error && (
                 <div role="alert" className="flex items-center gap-3 p-3 rounded-lg bg-[var(--danger-soft)] text-[var(--danger)] text-sm">
                   <AuthMark state="failed" />
@@ -334,7 +348,7 @@ export function AuthScreen({ hasUsers, onAuthenticated }: AuthScreenProps) {
 
               <button
                 type="submit"
-                disabled={loading||(!step&&!human)}
+                disabled={loading||(!step&&(mail?code.length!==6:!human))}
                 className="w-full py-2.5 px-4 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-sm font-medium flex items-center justify-center gap-2 disabled:opacity-60 transition-colors"
               >
                 {loading ? (
@@ -344,7 +358,7 @@ export function AuthScreen({ hasUsers, onAuthenticated }: AuthScreenProps) {
                   </>
                 ) : (
                   <>
-                    <span>{step?(creating?"Save key and sign in":"Verify key and sign in"):mode==="login"?"Continue":"Create account"}</span>
+                    <span>{mail?"Verify email":step?(creating?"Save key and sign in":"Verify key and sign in"):mode==="login"?"Continue":"Create account"}</span>
                     <ArrowRight className="w-4 h-4" aria-hidden="true" />
                   </>
                 )}

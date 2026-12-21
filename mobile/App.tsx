@@ -89,13 +89,15 @@ export default function App() {
   const [repeat,setRepeat]=useState("");
   const [question,setQuestion]=useState<{id:string;question:string}|null>(null);
   const [answer,setAnswer]=useState("");
+  const [emailChallenge,setEmailChallenge]=useState("");
   function resetLogin(){
+    setEmailChallenge("");
     setStep(null);setAccountKey("");setRepeat("");setPassword("");setQuestion(null);setAnswer("");
   }
   async function handleLogin() {
     setLoading(true);
     try {
-      if(!step&&!question){
+      if(!step&&!question&&!emailChallenge){
         const check=await fetch(apiBase+"/api/auth/challenge?purpose=auth");
         if(!check.ok)throw Error();
         setQuestion(await check.json());return;
@@ -103,11 +105,12 @@ export default function App() {
       const res = await fetch(`${apiBase}/api/auth`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(step?{action:"key",key:accountKey,confirmKey:repeat,ticket:step.ticket}:{ action: "login", email, password,human:{id:question?.id,answer} }),
+        body: JSON.stringify(step?{action:"key",key:accountKey,confirmKey:repeat,ticket:step.ticket}:{ action: "login", email, password,emailChallenge,code:answer,human:{id:question?.id,answer} }),
       });
       const data = await res.json();
+      if(data.emailChallenge){setEmailChallenge(data.emailChallenge);setQuestion(null);setAnswer("");return;}
       if(data.appealTicket){resetLogin();setReason("");setAppeal(data.appealTicket);Alert.alert("Access restricted",data.error);return;}
-      if(res.status===202&&data.ticket){setStep(data);setPassword("");return}
+      if(res.status===202&&data.ticket){setEmailChallenge("");setStep(data);setPassword("");return}
       if (!res.ok) {
         setQuestion(null);setAnswer("");setAccountKey("");setRepeat("");
         if(data.restart)resetLogin();
@@ -252,6 +255,11 @@ export default function App() {
         <Text style={styles.label}>Password</Text>
         <TextInput value={password} onChangeText={setPassword} style={styles.input} secureTextEntry />
 
+        {emailChallenge ? <>
+          <Text style={styles.label}>Enter the six-digit code sent to {email}. It expires in 10 minutes.</Text>
+          <TextInput value={answer} onChangeText={setAnswer} maxLength={6} keyboardType="number-pad" style={styles.input}/>
+          <Pressable onPress={resetLogin}><Text>Back to sign-in</Text></Pressable>
+        </> : null}
         {question&&<><Text style={styles.label}>Verify you’re human. What is {question.question}?</Text>
           <TextInput value={answer} onChangeText={setAnswer} keyboardType="number-pad" style={styles.input}/></>}
         </>}
@@ -262,7 +270,7 @@ export default function App() {
           <Pressable onPress={resetLogin}><Text>Back to sign-in</Text></Pressable>
         </>}
         <Pressable style={styles.primaryBtn} onPress={handleLogin} disabled={loading}>
-          <Text style={styles.primaryBtnText}>{loading?"Checking…":step?"Verify key and sign in":"Continue"}</Text>
+          <Text style={styles.primaryBtnText}>{loading?"Checking…":emailChallenge?"Verify email":step?"Verify key and sign in":"Continue"}</Text>
         </Pressable>
       </ScrollView></SafeAreaView>
     );

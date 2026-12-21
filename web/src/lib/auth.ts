@@ -74,7 +74,7 @@ export async function getUserFromToken(token: string | undefined | null): Promis
     `SELECT u.id, u.email, u.name, u.role, u.storage_choice, u.storage_quota_bytes, u.marketing_opt_in, u.created_at, s.expires_at
      FROM sessions s
      JOIN users u ON u.id = s.user_id
-     WHERE s.token_hash = ? AND u.account_key_hash IS NOT NULL AND u.access_state='active' AND u.epoch=s.epoch`,
+     WHERE s.token_hash = ? AND u.verified_email=u.email AND u.account_key_hash IS NOT NULL AND u.access_state='active' AND u.epoch=s.epoch`,
     [sha256Hex(token)]
   );
 

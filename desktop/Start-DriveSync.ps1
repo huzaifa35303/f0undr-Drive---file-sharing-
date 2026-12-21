@@ -16,6 +16,12 @@ $question = Invoke-RestMethod -Uri "$origin/api/auth/challenge?purpose=auth" -Ma
 $answer = Read-Host "Verify you are human. What is $($question.question)?"
 $login = @{ human=@{id=$question.id;answer=$answer}; action='login'; email=$credential.UserName; password=$credential.GetNetworkCredential().Password } | ConvertTo-Json
 $step = Invoke-RestMethod -Method Post -Uri "$origin/api/auth" -ContentType 'application/json' -Body $login -MaximumRedirection 0
+if ($step.emailChallenge) {
+  $mailCode = Read-Host 'Enter the six-digit code sent to your email'
+  $login = @{ action='login'; email=$credential.UserName; password=$credential.GetNetworkCredential().Password; emailChallenge=$step.emailChallenge; code=$mailCode } | ConvertTo-Json
+  $step = Invoke-RestMethod -Method Post -Uri "$origin/api/auth" -ContentType 'application/json' -Body $login -MaximumRedirection 0
+  $mailCode = $null
+}
 $login = $null
 $credential = $null
 if (!$step.ticket) { throw 'The server did not request a key. Update the Drive server.' }

@@ -13,9 +13,16 @@ require.extensions[".ts"]=(mod,file)=>{
 process.env.FOUNDR_ISSUER="https://identity.example.test";
 process.env.FOUNDR_CLIENT_ID="fixture";
 process.env.DRIVE_FLOW_SECRET=crypto.randomUUID();
+process.env.RESEND_API_KEY="fixture";
+process.env.DRIVE_EMAIL_FROM="test@example.test";
+let mailCode;
 let identityEmail="key@example.test";
 const origin="http://localhost:3030";
 global.fetch=async (url,opts={})=>{
+ if(url==="https://api.resend.com/emails"){
+   mailCode=JSON.parse(opts.body).text.match(/[0-9]{6}/)[0];
+   return Response.json({id:"test"});
+ }
  if(url==="https://identity.example.test/oauth/userinfo")return Response.json({sub:"fixture-subject",email:identityEmail,email_verified:true});
  const req=new NextRequest(url,opts);
  let route=req.nextUrl.pathname.slice(5);
@@ -29,6 +36,7 @@ async function main(){
  const {sync}=await import("../../desktop/sync.mjs");
  const db=await require(src+"/lib/db").getDb();
  await db.execute("INSERT INTO users(id,email,name,password_hash,account_key_hash,created_at) VALUES (?,?,?,?,?,?)",["owner","test@example.test","Test","unused","fixture",new Date().toISOString()]);
+ await db.execute("UPDATE users SET verified_email=email WHERE id='owner'");
  const {token}=await require(src+"/lib/auth").createSession("owner");
  const call=(p,body,headers={})=>fetch(origin+"/api/"+p,{method:body===undefined?"GET":"POST",headers:{Authorization:"Bearer "+token,...headers},body:Buffer.isBuffer(body)?body:JSON.stringify(body)});
  assert.equal((await call("files/upload",{})).status,403);
@@ -52,7 +60,15 @@ async function main(){
  const firstProof=await proof();
  assert.equal((await call("auth",{...register,human:firstProof,confirmKey:"mismatch"})).status,400);
  assert.equal((await call("auth",{...register,human:firstProof})).status,400);
- const registered=await call("auth",{...register,human:await proof()});
+ const sent=await call("auth",{...register,human:await proof()});
+ assert.equal(sent.status,202);
+ const {emailChallenge}=await sent.json();
+ assert.ok(emailChallenge);
+ assert.equal((await call("auth",{...register,emailChallenge,code:"000000"})).status,400);
+ const verified={...register,emailChallenge,code:mailCode};
+ assert.equal((await call("auth",{...verified,email:"another@example.test"})).status,400);
+ const registered=await call("auth",verified);
+ assert.equal((await call("auth",verified)).status,400);
  assert.equal(registered.status,201);
  const created=await registered.json();
  assert.equal(created.user.storageChosen,false);
@@ -122,7 +138,10 @@ async function main(){
  const legacy="legacy@example.test";
  const legacyHash=require(src+"/lib/auth").hashPassword(credentials.password);
  await db.execute("INSERT INTO users(id,email,name,password_hash,account_key_hash,created_at) VALUES (?,?,?,?,?,?)",["legacy",legacy,"Legacy",legacyHash,null,new Date().toISOString()]);
- const enroll=await (await call("auth",{...credentials,email:legacy,action:"login",human:await proof()})).json();
+ const legacyLogin={...credentials,email:legacy,action:"login"};
+ const inbox=await (await call("auth",{...legacyLogin,human:await proof()})).json();
+ assert.ok(inbox.emailChallenge && !inbox.ticket && !inbox.token);
+ const enroll=await (await call("auth",{...legacyLogin,emailChallenge:inbox.emailChallenge,code:mailCode})).json();
  assert(enroll.setup&&!enroll.token);
  const setup={action:"key",ticket:enroll.ticket,key,confirmKey:key};
  assert.equal((await call("auth",{...setup,key:credentials.password,confirmKey:credentials.password})).status,400);
@@ -163,6 +182,7 @@ async function main(){
  for(const [path,body] of [["assistant",undefined],["assistant",{}],["founder-ai",{}]])assert.equal((await call(path,body)).status,503);
  console.log("PASS: AI unavailable to all roles");
  await db.execute("INSERT INTO users(id,email,name,password_hash,account_key_hash,created_at) VALUES (?,?,?,?,?,?)",["other","other@example.test","Other","unused","fixture",new Date().toISOString()]);
+ await db.execute("UPDATE users SET verified_email=email WHERE id='other'");
  const other=await require(src+"/lib/auth").createSession("other");
  const outside={Authorization:"Bearer "+other.token};
  assert.equal((await call("storage",{gb:5},outside)).status,200);

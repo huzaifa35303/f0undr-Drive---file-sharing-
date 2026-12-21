@@ -1,3 +1,4 @@
+import { consumeCode, sendCode } from "@/lib/emailVerification";
 import { identity, identityCookie } from "@/lib/f0undr";
 import { checkHuman, checkLimit, finishKey, issueStep, keyError } from "@/lib/verification";
 import crypto from "node:crypto";
@@ -30,7 +31,7 @@ export async function POST(req: NextRequest) {
       federated?: boolean; linkIdentity?:boolean;
       action?: "login" | "register" | "logout" | "key";
       key?: string; confirmKey?: string; ticket?: string; human?: unknown;
-      email?: string;
+      email?: string; emailChallenge?:string; code?:string;
       password?: string;
       name?: string;
       ageConfirmed?: boolean;
@@ -73,8 +74,12 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Email and password are required." }, { status: 400 });
     }
 
+    const purpose = "mail:"+body.action+":"+email;
+    const submitted = !verifiedId && !account && body.emailChallenge;
     if (!verifiedId) {
-      if (!await checkHuman(body.human,"auth")) return NextResponse.json({error:"Human check incorrect or expired. Try the new question."},{status:400});
+      if (submitted && !await consumeCode(submitted,purpose,body.code))
+        return NextResponse.json({error:"Incorrect or expired code. After five attempts, request a new code."},{status:400});
+      if (!submitted && !await checkHuman(body.human,"auth")) return NextResponse.json({error:"Human check incorrect or expired. Try the new question."},{status:400});
       if (!await checkLimit("password:"+email,15)) return NextResponse.json({error:"Too many attempts. Try again in 10 minutes."},{status:429});
     }
     if (body.action === "register") {
@@ -106,6 +111,7 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: "An account with this email already exists." }, { status: 409 });
       }
 
+      if (!account && !submitted) return sendCode(email,purpose);
       const countRow = await db.queryOne<{ count: number }>("SELECT COUNT(*) as count FROM users");
       const userCount = Number(countRow?.count ?? 0);
       if (account && !userCount) return NextResponse.json({error:"Set up the Drive administrator first."},{status:409});
@@ -117,9 +123,9 @@ export async function POST(req: NextRequest) {
       const marketingOptIn = body.marketingOptIn === true ? 1 : 0;
 
       await db.execute(
-        `INSERT INTO users (foundr_subject, id, email, name, password_hash, account_key_hash, key_changed, role, storage_quota_bytes, age_confirmed, accepted_terms_at, marketing_opt_in, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`,
-        [account?.sub ?? null, userId, email, name, hashPassword(password), hashPassword(body.key!), Date.now(), assignedRole, quota, now, marketingOptIn, now]
+        `INSERT INTO users (verified_email, foundr_subject, id, email, name, password_hash, account_key_hash, key_changed, role, storage_quota_bytes, age_confirmed, accepted_terms_at, marketing_opt_in, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`,
+        [email, account?.sub ?? null, userId, email, name, hashPassword(password), hashPassword(body.key!), Date.now(), assignedRole, quota, now, marketingOptIn, now]
       );
 
       await logSystemEvent(userId, "account_created", `Registered ${assignedRole} account (${email})`);
@@ -152,6 +158,7 @@ export async function POST(req: NextRequest) {
 
     const row = await db.queryOne<{
       id: string;
+      verified_email: string|null;
       email: string;
       name: string;
       role: string;
@@ -163,7 +170,7 @@ export async function POST(req: NextRequest) {
       marketing_opt_in: number;
       created_at: string;
     }>(
-      "SELECT id, email, name, role, password_hash, account_key_hash, epoch, access_state, decision, storage_choice, storage_quota_bytes, marketing_opt_in, created_at FROM users WHERE " + (verifiedId ? "id = ?" : account ? "foundr_subject = ?" : "email = ?"),
+      "SELECT id, verified_email, email, name, role, password_hash, account_key_hash, epoch, access_state, decision, storage_choice, storage_quota_bytes, marketing_opt_in, created_at FROM users WHERE " + (verifiedId ? "id = ?" : account ? "foundr_subject = ?" : "email = ?"),
       [verifiedId ?? account?.sub ?? email]
     );
 
@@ -176,6 +183,14 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Invalid email or password." }, { status: 401 });
     }
 
+    if (row.verified_email !== row.email) {
+      if (verifiedId) return NextResponse.json({error:"Verify your email first.",restart:true},{status:401});
+      const provider = account ?? (body.linkIdentity ? await identity(req) : null);
+      if (!submitted && provider?.email !== row.email) return sendCode(row.email,"mail:login:"+row.email);
+      const updated = await db.queryOne<{epoch:number}>("UPDATE users SET verified_email=email, epoch=epoch+1 WHERE id=? AND email=? AND epoch=? RETURNING epoch",[row.id,row.email,row.epoch]);
+      if (!updated) return NextResponse.json({error:"Please sign in again.",restart:true},{status:409});
+      row.epoch=updated.epoch;
+    }
     if(!verifiedId&&row.access_state==="blocked"){
       const resumed=await db.queryOne<{epoch:number}>("UPDATE users SET access_state='active',epoch=epoch+1,decision=NULL,appeal=NULL,failed_keys=0 WHERE id=? AND access_state='blocked' AND EXISTS(SELECT 1 FROM drive_limits WHERE id=? AND resume_ms<=?) RETURNING epoch",[row.id,row.id,Date.now()]);
       if(resumed){row.access_state="active";row.epoch=resumed.epoch;}
