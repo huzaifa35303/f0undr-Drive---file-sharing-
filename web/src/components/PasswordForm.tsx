@@ -38,7 +38,7 @@ export function PasswordForm({email:initial,back}:{email:string;back?:()=>void})
         if(data.restart)startOver();
         setError(data.error || "Please try again.");return;
       }
-      if(request)setChallenge(data.emailChallenge);
+      if(response.status===202 && data.emailChallenge)setChallenge(data.emailChallenge);
       else setDone(true);
     }catch{setError("Couldn’t reach Drive. Check your connection and try again.");}
     finally{
@@ -70,10 +70,17 @@ export function PasswordForm({email:initial,back}:{email:string;back?:()=>void})
       <label className="block">Confirm new password<input className={field} name="confirmPassword" required type="password" autoComplete="new-password" minLength={8} maxLength={1024}/></label>
       <p className="text-xs leading-5 text-[var(--ink-muted)]">This signs out all devices. Your account key stays unchanged.</p>
     </>}
+    {!back&&challenge&&<div className="space-y-2">
+      <label className="block break-words">Enter the code sent to {email}
+        <input autoFocus className={field} required name="code" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} autoComplete="one-time-code"/>
+      </label>
+      <p className="text-xs text-[var(--ink-muted)]">Expires in 10 minutes.</p>
+      <button type="button" className="underline" disabled={busy} onClick={startOver}>Request another code</button>
+    </div>}
     {error&&<p role="alert" className="text-[var(--danger)]">{error}</p>}
     <button className={primary+" w-full"} disabled={busy||(request&&!human)}>
       {busy&&<LoaderCircle size={16} className="animate-spin"/>}
-      {busy?"Please wait…":request?"Send reset code":"Save password and sign out"}
+      {busy?"Please wait…":request?"Send reset code":!challenge?"Send verification code":"Verify and save password"}
     </button>
     {back&&<button type="button" className="w-full py-1 font-medium" disabled={busy} onClick={back}>Back to sign-in</button>}
   </form>;

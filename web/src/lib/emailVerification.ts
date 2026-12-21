@@ -23,7 +23,7 @@ export async function sendCode(email:string, purpose:string, id = randomUUID()) 
   const response = await fetch("https://api.resend.com/emails",{
     method:"POST", signal:AbortSignal.timeout(10000),
     headers:{Authorization:"Bearer "+apiKey,"Content-Type":"application/json"},
-    body:JSON.stringify({from,to:[email],...verificationMessage(code,purpose.startsWith("reset:"))})
+    body:JSON.stringify({from,to:[email],...verificationMessage(code,purpose.startsWith("reset:"),purpose.startsWith("change:"))})
   }).catch(()=>null);
   if (!response?.ok) {
     await db.execute("DELETE FROM verification_challenges WHERE id=?",[id]);

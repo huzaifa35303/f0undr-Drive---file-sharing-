@@ -41,13 +41,17 @@ export async function POST(req:NextRequest) {
     if (!row || row.id!==user?.id) return fail("Sign in again.",401);
     if (!await checkLimit("change-password:"+row.id,8)) return fail("Try again in 10 minutes.",429);
     if (typeof body.current!=="string" || body.current.length>1024 || !verifyPassword(body.current,row.password_hash)) return fail("Incorrect current password.");
+    const purpose = "change:"+scope(row);
+    if (!body.emailChallenge) return sendCode(row.email,purpose);
+    if (!await consumeCode(body.emailChallenge,purpose,body.code))
+      return fail("Incorrect or expired code. Request a new code after five attempts.");
   } else {
     if (!await checkLimit("reset-check:"+email,15)) return fail("Try again in 10 minutes.",429);
     const valid = await consumeCode(body.emailChallenge,row ? scope(row) : "reset:unknown",body.code);
     if (!valid || !row) return fail("Incorrect or expired code. Request a new code after five attempts.");
   }
   if (verifyPassword(password,row.password_hash) || (row.account_key_hash && verifyPassword(password,row.account_key_hash)))
-    return fail("Choose a different password. For recovery, request a fresh code.",400,!change);
+    return fail("Choose a different password and request a fresh code.",400,true);
   const result = await db.queryOne("UPDATE users SET password_hash=?,epoch=epoch+1 WHERE id=? AND email=? AND password_hash=? AND epoch=? RETURNING id",
     [hashPassword(password),row.id,email,row.password_hash,row.epoch]);
   if (!result) return fail("Account changed. Please start again.",409,true);

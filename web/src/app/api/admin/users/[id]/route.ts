@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
-import { hashPassword, requireAdmin } from "@/lib/auth";
+import { requireAdmin } from "@/lib/auth";
 import { logActivity } from "@/lib/drive";
 import { deleteBlob } from "@/lib/storage";
 
@@ -82,6 +82,7 @@ export async function PATCH(
   );
   if (!target) return NextResponse.json({ error: "User not found." }, { status: 404 });
 
+  if (body.password !== undefined) return NextResponse.json({ error: "The account owner must verify their email to change a password." }, {status:403});
   if (body.quotaGb !== undefined) return NextResponse.json({ error: "Use storage requests." }, { status: 400 });
   if (body.role !== undefined) {
     if (id === admin.id && body.role !== "admin") {
@@ -95,12 +96,6 @@ export async function PATCH(
     await db.execute("UPDATE users SET name = ? WHERE id = ?", [body.name.trim(), id]);
   }
 
-  if (typeof body.password === "string" && body.password.length >= 8) {
-    await db.execute("UPDATE users SET password_hash = ?, epoch = epoch + 1 WHERE id = ?", [
-      hashPassword(body.password),
-      id,
-    ]);
-  }
 
   await logActivity(admin.id, "admin_update_user", "file", id, target.email);
   return NextResponse.json({ ok: true });

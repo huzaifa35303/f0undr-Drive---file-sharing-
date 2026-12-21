@@ -205,7 +205,13 @@ async function main(){
  assert.equal(mailCode,null);
  const oldChallenge=await requestReset(fresh.email);
  const oldCode=mailCode;
- assert.equal((await call(passwordRoute,changePassword,freshHeaders)).status,200);
+ const initiate=await call(passwordRoute,changePassword,freshHeaders);
+ assert.equal(initiate.status,202);
+ assert.match(lastSubject,/Confirm/);
+ const changeProof={...changePassword,emailChallenge:(await initiate.json()).emailChallenge,code:mailCode};
+ assert.equal((await call(passwordRoute,{...changeProof,code:"000000"},freshHeaders)).status,400);
+ assert.equal((await call(passwordRoute,{...changeProof,emailChallenge:oldChallenge,code:oldCode},freshHeaders)).status,400);
+ assert.equal((await call(passwordRoute,changeProof,freshHeaders)).status,200);
  assert.equal((await call("security",undefined,freshHeaders)).status,401);
  const resetPassword="reset-password-123";
  const reset={action:"reset",email:fresh.email,password:resetPassword,confirmPassword:resetPassword};

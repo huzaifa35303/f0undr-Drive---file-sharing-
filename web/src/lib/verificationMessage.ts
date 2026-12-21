@@ -1,7 +1,7 @@
-export function verificationMessage(code: string, reset = false) {
-  const heading = reset ? "Reset your password" : "Verify your email";
-  const instruction = reset ? "Enter this code in Drive to reset your password." : "Enter this code in Drive to verify your email.";
-  const subject = reset ? "Reset your f0undr Drive password" : "Your f0undr Drive verification code";
+export function verificationMessage(code: string, reset = false, change = false) {
+  const heading = change ? "Confirm your password change" : reset ? "Reset your password" : "Verify your email";
+  const instruction = change ? "Enter this code in Drive to change your password. If this wasn’t you, secure your account immediately." : reset ? "Enter this code in Drive to reset your password." : "Enter this code in Drive to verify your email.";
+  const subject = change ? "Confirm your f0undr Drive password change" : reset ? "Reset your f0undr Drive password" : "Your f0undr Drive verification code";
   const text = [
     "f0undr Drive",
     instruction,
