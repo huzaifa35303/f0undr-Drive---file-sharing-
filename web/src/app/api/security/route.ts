@@ -16,11 +16,11 @@ export async function GET(req:NextRequest){
   if(!user)return fail("Sign in again.",401);
   const db=await getDb();
   const [account,devices,events]=await Promise.all([
-    db.queryOne<{key_changed:number}>("SELECT key_changed FROM users WHERE id=?",[user.id]),
+    db.queryOne<{key_changed:number;enabled:number}>("SELECT key_changed, CASE WHEN account_key_hash IS NULL THEN 0 ELSE 1 END AS enabled FROM users WHERE id=?",[user.id]),
     db.queryAll("SELECT id,device,created_at,expires_at,CASE WHEN token_hash=? THEN 1 ELSE 0 END AS here FROM sessions WHERE user_id=? AND expires_at>? AND epoch=(SELECT epoch FROM users WHERE id=?) ORDER BY created_at DESC",[current(req),user.id,new Date().toISOString(),user.id]),
     db.queryAll("SELECT id,event,message,created_at FROM system_logs WHERE user_id=? AND event IN ('login','key_changed','key_locked','incorrect_key','device_removed','access_decision','account_created') ORDER BY created_at DESC LIMIT 20",[user.id])
   ]);
-  return Response.json({nextChange:Number(account?.key_changed)+week,devices,events});
+  return Response.json({keyEnabled:!!Number(account?.enabled),nextChange:Number(account?.key_changed)+week,devices,events});
 }
 
 export async function POST(req:NextRequest){
@@ -57,20 +57,28 @@ export async function POST(req:NextRequest){
     await logSystemEvent(user.id,"device_removed","Signed out another device");
     return Response.json({message:"Device signed out."});
   }
-  if(body?.action!=="change")return fail("Unknown action.");
-  const row=await db.queryOne<{password_hash:string;account_key_hash:string;key_changed:number;epoch:number}>("SELECT password_hash,account_key_hash,key_changed,epoch FROM users WHERE id=?",[user.id]);
-  if(!row||Date.now()<Number(row.key_changed)+week)return fail("You can change your key once every seven days.",409);
-  if(typeof body.old!=="string"||!body.old||body.old.length>128)return fail("Enter your current key.");
-  if(!verifyPassword(body.old,row.account_key_hash)){
-    const locked=await failedKey(user.id,row.epoch);
-    return fail(locked?"Account under review. Sign in to appeal.":"Incorrect current key.",locked?423:400);
+  if(!["enable","change","disable"].includes(body?.action))return fail("Unknown action.");
+  const row=await db.queryOne<{password_hash:string;account_key_hash:string|null;key_changed:number;epoch:number}>("SELECT password_hash,account_key_hash,key_changed,epoch FROM users WHERE id=?",[user.id]);
+  if(!row || Boolean(row.account_key_hash)===(body.action==="enable"))return fail("Refresh your security settings.",409);
+  if(body.action==="change" && Date.now()<Number(row.key_changed)+week)return fail("You can change your key once every seven days.",409);
+  if(row.account_key_hash){
+    if(typeof body.old!=="string"||!body.old||body.old.length>128)return fail("Enter your current key.");
+    if(!verifyPassword(body.old,row.account_key_hash)){
+      const locked=await failedKey(user.id,row.epoch);
+      return fail(locked?"Account under review. Sign in to appeal.":"Incorrect current key.",locked?423:400);
+    }
   }
-  const error=keyError(body.key,body.confirmKey,body.old);
-  if(body.key===body.old)return fail("Choose a different key.");
-  if(error)return fail(error);
-  if(verifyPassword(body.key,row.password_hash))return fail("Choose a key different from your password.");
-  const updated=await db.queryOne("UPDATE users SET account_key_hash=?,key_changed=?,failed_keys=0,epoch=epoch+1 WHERE id=? AND epoch=? AND access_state='active' AND key_changed<=? RETURNING id",[hashPassword(body.key),Date.now(),user.id,row.epoch,Date.now()-week]);
+  const removing=body.action==="disable";
+  let hash:string|null=null;
+  if(!removing){
+    const error=keyError(body.key,body.confirmKey,"");
+    if(error)return fail(error);
+    if(body.key===body.old)return fail("Choose a different key.");
+    if(verifyPassword(body.key,row.password_hash))return fail("Choose a key different from your password.");
+    hash=hashPassword(body.key);
+  }
+  const updated=await db.queryOne("UPDATE users SET account_key_hash=?,key_changed=?,failed_keys=0,epoch=epoch+1 WHERE id=? AND epoch=? AND access_state='active' RETURNING id",[hash,removing?null:Date.now(),user.id,row.epoch]);
   if(!updated)return fail("Sign in again.",409);
-  await logSystemEvent(user.id,"key_changed","Key changed. All devices signed out.");
+  await logSystemEvent(user.id,"key_changed",(removing?"Key disabled":body.action==="enable"?"Key enabled":"Key changed")+". All devices signed out.");
   return Response.json({message:"Key updated. Sign in again."});
 }

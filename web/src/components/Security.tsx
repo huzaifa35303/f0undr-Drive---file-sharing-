@@ -32,7 +32,7 @@ export function ReviewForm({target,ticket,done}:{target?:{id:string;epoch:number
   </div>;
 }
 
-type Summary={nextChange:number;devices:{id:string;here:number;created_at:string;device:string}[];events:{id:string;created_at:string;message:string}[]};
+type Summary={keyEnabled:boolean;nextChange:number;devices:{id:string;here:number;created_at:string;device:string}[];events:{id:string;created_at:string;message:string}[]};
 export function Security(){
   const [data,setData]=useState<Summary>();
   const [message,setMessage]=useState("");
@@ -45,23 +45,34 @@ export function Security(){
     setBusy(true);
     try{
       setMessage(await submit(body));
-      if(body.action==="change")location.reload();
+      if(["enable","disable","change"].includes(body.action))location.reload();
       else setRefresh(n=>n+1);
     }catch(e){setMessage(String(e));}
     finally{setBusy(false);}
   }
   return <section className="rounded-xl border border-[var(--line)] p-4 text-sm space-y-3">
-    <h2 className="font-semibold">Account key & devices</h2>
+    <h2 className="font-semibold">Sign-in security</h2>
     {message&&<p role="status">{message}</p>}
     {data&&<>
-      <p>Every sign-in requires your key. Three incorrect attempts lock the account for admin review.</p>
-      {Date.now()<data.nextChange?<p>Next key change available {new Date(data.nextChange).toLocaleString()}</p>:
-        <details><summary className="cursor-pointer">Change key</summary>
-        <form className="space-y-2 mt-2" onSubmit={e=>{e.preventDefault();void run({action:"change",...Object.fromEntries(new FormData(e.currentTarget))})}}>
-          {["old","key","confirmKey"].map((name,i)=><label className="block" key={name}>{["Current key","New key","Confirm new key"][i]}<input className={input} name={name} type="password" autoComplete={i?"new-password":"off"} required minLength={i?12:1} maxLength={128}/></label>)}
-          <p>Changing your key signs out all devices. You can change it again in seven days.</p>
-          <button disabled={busy} className={button}>Change key and sign out</button>
-        </form></details>}
+      <p className="font-medium">Account key · {data.keyEnabled?"On":"Off"}</p>
+      <p className="text-[var(--ink-muted)]">{data.keyEnabled?"Your key is required at sign-in. Three incorrect attempts put your account under review.":"Add an optional key for an extra check each time you sign in."}</p>
+      {data.keyEnabled && Date.now()<data.nextChange ? <p>Next key change available {new Date(data.nextChange).toLocaleString()}</p> :
+        <details><summary className="cursor-pointer">{data.keyEnabled?"Change key":"Set up account key"}</summary>
+          <form className="space-y-2 mt-2" onSubmit={e=>{e.preventDefault();void run({action:data.keyEnabled?"change":"enable",...Object.fromEntries(new FormData(e.currentTarget))})}}>
+            {data.keyEnabled&&<label className="block">Current key<input className={input} name="old" type="password" autoComplete="off" required maxLength={128}/></label>}
+            <label className="block">New key<input className={input} name="key" type="password" autoComplete="new-password" required minLength={12} maxLength={128}/></label>
+            <label className="block">Confirm new key<input className={input} name="confirmKey" type="password" autoComplete="new-password" required minLength={12} maxLength={128}/></label>
+            <p>Use 12–128 characters, different from your password. Save your key securely. You can change it after seven days.</p>
+            <button disabled={busy} className={button}>Save key and sign out everywhere</button>
+          </form>
+        </details>}
+      {data.keyEnabled&&<details><summary className="cursor-pointer">Turn off account key</summary>
+        <form className="space-y-2 mt-2" onSubmit={e=>{e.preventDefault();void run({action:"disable",...Object.fromEntries(new FormData(e.currentTarget))})}}>
+          <p>Future sign-ins will skip the key check. All devices will be signed out.</p>
+          <label className="block">Current key<input className={input} name="old" type="password" autoComplete="off" required maxLength={128}/></label>
+          <button disabled={busy} className={button}>Turn off key and sign out everywhere</button>
+        </form>
+      </details>}
       <details><summary className="cursor-pointer">Signed-in devices ({data.devices.length})</summary>
         {data.devices.map(d=><div key={d.id} className="py-2 text-xs break-words">{d.device} · {new Date(d.created_at).toLocaleString()} {d.here?"· This device":<button disabled={busy} className="underline" onClick={()=>run({action:"revoke",id:d.id})}>Sign out</button>}</div>)}
       </details>

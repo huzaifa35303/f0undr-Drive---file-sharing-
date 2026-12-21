@@ -1,5 +1,5 @@
 import {randomBytes,randomInt,randomUUID} from "node:crypto";
-import {hashPassword,sha256Hex,verifyPassword} from "./auth";
+import {sha256Hex,verifyPassword} from "./auth";
 import {logSystemEvent} from "./drive";
 import {getDb} from "./db";
 
@@ -57,26 +57,17 @@ export async function finishKey(body:{ticket?:string;key?:string;confirmKey?:str
   const db=await getDb();
   const row=await db.queryOne<{id:string;password_hash:string;account_key_hash:string|null;epoch:number;access_state:string;prior:string;setup:number}>(
     "SELECT u.id,u.epoch,u.access_state,u.password_hash,u.account_key_hash,t.password_hash AS prior,t.setup FROM login_steps t JOIN users u ON u.id=t.user_id WHERE t.digest=? AND t.expires>?",[digest,Date.now()]);
-  if(!row || row.access_state!=="active" || sha256Hex(row.password_hash+":"+row.epoch)!==row.prior || Boolean(row.setup)!==!row.account_key_hash)return expired;
+  if(!row || row.access_state!=="active" || sha256Hex(row.password_hash+":"+row.epoch)!==row.prior || row.setup || !row.account_key_hash)return expired;
   const key=body.key;
   if(typeof key!=="string"||!key||key.length>128)return {status:400,error:"Enter your account key."};
 
-  if(row.setup){
-    const error=keyError(key,body.confirmKey,"");
-    if(error)return {status:400,error};
-    if(verifyPassword(key,row.password_hash))return {status:400,error:"Choose a key different from your password."};
-  }else if(!row.account_key_hash||!verifyPassword(key,row.account_key_hash)){
+  if(!verifyPassword(key,row.account_key_hash)){
     const locked=await failedKey(row.id,row.epoch);
     if(locked) return {status:423,error:"Three incorrect keys. Your account is under admin review.",appealTicket:body.ticket};
     return {status:401,error:"Incorrect account key. Three failures lock your account."};
   }
   const consumed=await db.queryOne("DELETE FROM login_steps WHERE digest=? AND expires>? RETURNING digest",[digest,Date.now()]);
   if(!consumed)return expired;
-  if(row.setup){
-    const updated=await db.queryOne("UPDATE users SET account_key_hash=?,key_changed=? WHERE id=? AND account_key_hash IS NULL AND password_hash=? RETURNING id",[hashPassword(key),Date.now(),row.id,row.password_hash]);
-    if(!updated)return expired;
-    await db.execute("DELETE FROM sessions WHERE user_id=?",[row.id]);
-  }
   const ok=await db.queryOne("UPDATE users SET failed_keys=0 WHERE id=? AND epoch=? AND access_state='active' AND password_hash=? RETURNING id",[row.id,row.epoch,row.password_hash]);
   if(!ok)return expired;
   return {id:row.id,epoch:row.epoch};

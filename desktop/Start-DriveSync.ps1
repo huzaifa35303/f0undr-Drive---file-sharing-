@@ -24,18 +24,16 @@ if ($step.emailChallenge) {
 }
 $login = $null
 $credential = $null
-if (!$step.ticket) { throw 'The server did not request a key. Update the Drive server.' }
-$prompt = if ($step.setup) { 'Create a separate account key (12-128 characters). Save it securely' } else { 'Enter your account key' }
-$keyInput = Read-Host $prompt -AsSecureString
-$keyBody = @{ action='key'; ticket=$step.ticket; key=[System.Net.NetworkCredential]::new('', $keyInput).Password }
-if ($step.setup) {
-  $repeat = Read-Host 'Confirm the account key' -AsSecureString
-  $keyBody.confirmKey = [System.Net.NetworkCredential]::new('', $repeat).Password
-}
-try {
-  $session = Invoke-RestMethod -Method Post -Uri "$origin/api/auth" -ContentType 'application/json; charset=utf-8' -Body ($keyBody | ConvertTo-Json) -MaximumRedirection 0
-} finally { $keyBody.Clear(); $keyInput.Dispose(); if ($step.setup) { $repeat.Dispose() } }
-if (!$session.token) { throw 'Key verification failed.' }
+if ($step.token) {
+  $session = $step
+} elseif ($step.ticket) {
+  $keyInput = Read-Host 'Enter your account key' -AsSecureString
+  $keyBody = @{ action='key'; ticket=$step.ticket; key=[System.Net.NetworkCredential]::new('', $keyInput).Password }
+  try {
+    $session = Invoke-RestMethod -Method Post -Uri "$origin/api/auth" -ContentType 'application/json; charset=utf-8' -Body ($keyBody | ConvertTo-Json) -MaximumRedirection 0
+  } finally { $keyBody.Clear(); $keyInput.Dispose() }
+} else { throw 'Sign-in failed.' }
+if (!$session.token) { throw 'Sign-in failed.' }
 if ($session.user.storageChosen -eq $false) { throw 'Choose storage in the Drive website before starting sync.' }
 $headers = @{ Authorization = "Bearer " + $session.token }
 $previous = @($env:DRIVE_TOKEN,$env:DRIVE_FOLDER_ID,$env:DRIVE_URL)

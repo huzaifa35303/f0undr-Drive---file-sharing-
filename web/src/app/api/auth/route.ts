@@ -83,7 +83,7 @@ export async function POST(req: NextRequest) {
       if (!await checkLimit("password:"+email,15)) return NextResponse.json({error:"Too many attempts. Try again in 10 minutes."},{status:429});
     }
     if (body.action === "register") {
-      const error=keyError(body.key,body.confirmKey,password);
+      const error=(body.key || body.confirmKey) ? keyError(body.key,body.confirmKey,password) : null;
       if(error)return NextResponse.json({error},{status:400});
       const name = (body.name ?? "").trim();
       if (!name) {
@@ -125,7 +125,7 @@ export async function POST(req: NextRequest) {
       await db.execute(
         `INSERT INTO users (verified_email, foundr_subject, id, email, name, password_hash, account_key_hash, key_changed, role, storage_quota_bytes, age_confirmed, accepted_terms_at, marketing_opt_in, created_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`,
-        [email, account?.sub ?? null, userId, email, name, hashPassword(password), hashPassword(body.key!), Date.now(), assignedRole, quota, now, marketingOptIn, now]
+        [email, account?.sub ?? null, userId, email, name, hashPassword(password), body.key ? hashPassword(body.key) : null, body.key ? Date.now() : null, assignedRole, quota, now, marketingOptIn, now]
       );
 
       await logSystemEvent(userId, "account_created", `Registered ${assignedRole} account (${email})`);
@@ -200,12 +200,13 @@ export async function POST(req: NextRequest) {
       const {ticket} = await issueStep(row);
       return NextResponse.json({error:"Account "+(row.access_state==="review"?"under review":"blocked")+". "+(row.decision||"Contact an administrator."),appealTicket:ticket},{status:423});
     }
-    if (!verifiedId) return NextResponse.json(await issueStep(row),{status:202,headers:{"Cache-Control":"no-store"}});
+    if (!verifiedId && row.account_key_hash) return NextResponse.json(await issueStep(row),{status:202,headers:{"Cache-Control":"no-store"}});
+    verifiedEpoch = row.epoch;
     await db.execute("DELETE FROM verification_limits WHERE id = ?",[crypto.createHash("sha256").update("password:"+row.email).digest("hex")]);
     const known=await db.queryOne("SELECT id FROM sessions WHERE user_id=? AND device=?",[row.id,device]);
     await logSystemEvent(row.id,"login",(known?"Signed in · ":"New device sign-in · ")+device);
 
-    if(verifiedId && body.linkIdentity){
+    if(body.linkIdentity){
       const verified=await identity(req);
       if(!verified||verified.email!==row.email)return NextResponse.json({error:"Account verification expired. Start again.",restart:true},{status:401});
       const linked=await db.queryOne("UPDATE users SET foundr_subject=? WHERE id=? AND foundr_subject IS NULL AND email=? AND epoch=? RETURNING id",[verified.sub,row.id,verified.email,verifiedEpoch]);

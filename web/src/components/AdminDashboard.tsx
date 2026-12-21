@@ -4,6 +4,7 @@ import {AdminTools} from "./AdminTools";
 import { ProfileSkeleton } from "./DriveLoaders";
 import {ReviewForm} from "./Security";
 import { Choice, ReviewStorage } from "./StoragePlan";
+import { updateMessage } from "@/lib/verificationMessage";
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import {
@@ -61,6 +62,8 @@ interface AdminUserRow {
   email: string;
   name: string;
   role: "admin" | "user";
+  marketing_opt_in: number;
+  email_verified: number;
   access_state:string; epoch:number; appeal:string|null; failed_keys:number;
   choice: Choice | null;
   storage_quota_bytes: number;
@@ -143,6 +146,9 @@ export function AdminDashboard({ currentUser }: { currentUser: DriveUser }) {
   const [files, setFiles] = useState<AdminFileRow[]>([]);
   const [shareLinks, setShareLinks] = useState<AdminShareRow[]>([]);
   const [loading, setLoading] = useState(true);
+  const [audience,setAudience] = useState("all");
+  const [headline,setHeadline] = useState("");
+  const [draft,setDraft] = useState("");
   const [search, setSearch] = useState("");
   const [toast, setToast] = useState<string | null>(null);
 
@@ -290,7 +296,11 @@ export function AdminDashboard({ currentUser }: { currentUser: DriveUser }) {
     }
   }
 
-  const filteredUsers = users.filter(
+  const subscribers = users.filter(u=>Number(u.marketing_opt_in)===1);
+  const verifiedSubscribers = subscribers.filter(u=>Number(u.email_verified)===1);
+  const audienceUsers = audience==="verified" ? verifiedSubscribers : audience==="subscribed" ? subscribers :
+    audience==="off" ? users.filter(u=>!Number(u.marketing_opt_in)) : users;
+  const filteredUsers = audienceUsers.filter(
     (u) =>
       u.email.toLowerCase().includes(search.toLowerCase()) ||
       u.name.toLowerCase().includes(search.toLowerCase())
@@ -483,9 +493,32 @@ export function AdminDashboard({ currentUser }: { currentUser: DriveUser }) {
         </section>
         ) : tab === "users" ? (
           <div className="space-y-2">
-            <p className="text-xs text-[var(--ink-muted)]">
-              Click any user to inspect their files, folders, share links, activity, and logs.
-            </p>
+            <div className="flex flex-wrap items-center gap-3 py-2 text-sm">
+              <label htmlFor="update-audience" className="font-medium">Email updates</label>
+              <select id="update-audience" value={audience} onChange={e=>setAudience(e.target.value)} className="rounded-lg border border-[var(--line)] bg-[var(--surface)] px-3 py-2">
+                <option value="all">All users ({users.length})</option>
+                <option value="subscribed">Subscribed ({subscribers.length})</option>
+                <option value="verified">Subscribed and verified ({verifiedSubscribers.length})</option>
+                <option value="off">Not subscribed ({users.length-subscribers.length})</option>
+              </select>
+              <span className="text-xs text-[var(--ink-muted)]">{subscribers.length-verifiedSubscribers.length} subscribers awaiting email verification</span>
+            </div>
+            <details className="rounded-xl border border-[var(--line)] p-4 text-sm">
+              <summary className="cursor-pointer font-medium">Preview an update email</summary>
+              <div className="mt-4 grid gap-4 lg:grid-cols-2">
+                <div className="space-y-3">
+                  <label className="block">Subject
+                    <input value={headline} maxLength={100} onChange={e=>setHeadline(e.target.value)} placeholder="What’s new in Drive" className="mt-1 w-full rounded-lg border border-[var(--line)] bg-[var(--bg)] p-3"/>
+                  </label>
+                  <label className="block">Update
+                    <textarea value={draft} maxLength={3000} rows={7} onChange={e=>setDraft(e.target.value)} placeholder="Tell subscribers what changed." className="mt-1 w-full rounded-lg border border-[var(--line)] bg-[var(--bg)] p-3"/>
+                  </label>
+                  <p className="text-xs text-[var(--ink-muted)]">Preview only. This draft isn’t saved or sent.</p>
+                </div>
+                <iframe title="Update email preview" sandbox="" className="h-96 w-full rounded-xl" srcDoc={updateMessage(headline,draft).html}/>
+              </div>
+            </details>
+            {!filteredUsers.length && <p role="status" className="py-3 text-sm">No users match these filters.</p>}
             <div className="bg-[var(--surface)] border border-[var(--line)] rounded-xl overflow-x-auto">
               <table className="w-full text-sm text-left">
                 <thead className="bg-[var(--bg)] border-b border-[var(--line)] text-xs text-[var(--ink-muted)]">
@@ -512,6 +545,7 @@ export function AdminDashboard({ currentUser }: { currentUser: DriveUser }) {
                               {u.name}
                             </div>
                             <div className="text-xs text-[var(--ink-muted)]">{u.email}</div>
+                            <div className="mt-1 text-xs text-[var(--ink-muted)]">{Number(u.marketing_opt_in) ? "Subscribed" : "Not subscribed"} · {Number(u.email_verified) ? "Email verified" : "Email unverified"}</div>
                           </button>
                         </td>
                         <td className="py-3 px-4">

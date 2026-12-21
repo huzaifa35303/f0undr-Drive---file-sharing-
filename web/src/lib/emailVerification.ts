@@ -1,3 +1,4 @@
+import { verificationMessage } from "./verificationMessage";
 import { createHmac, randomInt, randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { getDb } from "./db";
@@ -23,7 +24,7 @@ export async function sendCode(email:string, purpose:string) {
   const response = await fetch("https://api.resend.com/emails",{
     method:"POST", signal:AbortSignal.timeout(10000),
     headers:{Authorization:"Bearer "+apiKey,"Content-Type":"application/json"},
-    body:JSON.stringify({from,to:[email],subject:"Verify your email for f0undr Drive",text:"Your verification code is "+code+". It expires in 10 minutes. Never share this code. If you did not request it, ignore this email."})
+    body:JSON.stringify({from,to:[email],...verificationMessage(code)})
   }).catch(()=>null);
   if (!response?.ok) {
     await db.execute("DELETE FROM verification_challenges WHERE id=?",[id]);
