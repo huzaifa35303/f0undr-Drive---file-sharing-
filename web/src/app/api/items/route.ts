@@ -59,7 +59,7 @@ export async function GET(req: NextRequest) {
     files = db.queryAll(
       `SELECT *, 'owner' as access_role FROM files
        WHERE owner_id = ? AND trashed_at IS NULL
-       ORDER BY updated_at DESC LIMIT 50`,
+       ORDER BY COALESCE((SELECT opened FROM drive_opens o WHERE o.owner=files.owner_id AND o.file_id=files.id),updated_at) DESC LIMIT 50`,
       [user.id]
     );
   } else if (section === "trash") {

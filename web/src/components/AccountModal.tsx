@@ -6,6 +6,8 @@ import React, { useEffect, useState } from "react";
 import { PasswordForm } from "./PasswordForm";
 import { LayoutGrid, ShieldCheck, HardDrive, LockKeyhole, ChevronRight, MailCheck, Trash2, X } from "lucide-react";
 import { Security } from "./Security";
+import {Support} from "./Support";
+import { UsageBreakdown } from "./UsageBreakdown";
 import { StoragePlan } from "./StoragePlan";
 import { formatBytes, DriveUser, StorageUsage } from "@/lib/format";
 
@@ -107,6 +109,8 @@ export function AccountModal({ open, user, usage, onUsage, onClose, onDeleted }:
                 <span className="text-xs text-[var(--ink-muted)]">{formatBytes(usage.usedBytes)} of {formatBytes(usage.quotaBytes)} used · {usage.fileCount} files</span>
               </button>
               <div className={card}><Theme/></div>
+              <a href="https://accounts.f0undrteam.site/profile" className={card+" flex justify-between text-sm"}>Open f0undr Accounts <ChevronRight size={16}/></a>
+              <a href="/status" target="_blank" rel="noopener" className={card+" flex justify-between text-sm"}>Service status <ChevronRight size={16}/></a>
               <button type="button" className={card+" flex w-full items-center justify-between gap-3 text-left text-sm hover:bg-[var(--bg)]"} onClick={()=>setPage("Security")}>
                 <ShieldCheck size={18}/><span className="flex-1">Password, account key and devices</span><ChevronRight size={16}/>
               </button>
@@ -115,8 +119,9 @@ export function AccountModal({ open, user, usage, onUsage, onClose, onDeleted }:
               <div className={card}><PasswordForm email={user.email}/></div>
               <Security/>
             </>}
-            {page==="Storage"&&<StoragePlan onUsage={onUsage}/>}
+            {page==="Storage"&&<><StoragePlan onUsage={onUsage}/><UsageBreakdown/></>}
             {page==="Privacy"&&<>
+              <Support/>
               {status && (
                 <div role="status" className="p-3 rounded-lg bg-[var(--surface-muted)] text-sm">
                   {status}

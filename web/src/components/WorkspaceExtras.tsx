@@ -11,7 +11,7 @@ export function Theme(){
       setTheme(e.target.value);
       document.documentElement.dataset.theme=e.target.value;
       localStorage.setItem("drive-theme",e.target.value);
-    }}><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select>
+    }}><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option><option value="oled">OLED black</option></select>
   </label>;
 }
 

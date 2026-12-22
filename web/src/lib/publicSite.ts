@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
-import { site, name, description, tag, topics, faq, logo } from "./site.json";
+import config from "./site.json";
+const { site, name, description, tag, topics, faq, logo } = config;
 import keywords from "./keywords.json";
 
 const title = name + " | " + tag;

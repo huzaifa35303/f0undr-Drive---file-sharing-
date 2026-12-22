@@ -1,5 +1,6 @@
 import type { MetadataRoute } from "next";
-import { site, topics, extra } from "@/lib/site.json";
+import config from "@/lib/site.json";
+const { site, topics, extra } = config;
 
 export default function sitemap(): MetadataRoute.Sitemap {
   return [

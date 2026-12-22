@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { name, topics, faq } from "@/lib/site.json";
+import config from "@/lib/site.json";
+const { name, topics, faq } = config;
 
 export function PublicGuides() {
   const [query, setQuery] = useState("");

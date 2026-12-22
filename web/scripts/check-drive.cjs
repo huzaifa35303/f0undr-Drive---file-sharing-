@@ -34,6 +34,10 @@ global.fetch=async (url,opts={})=>{
  }
  if(url==="https://api.resend.com/emails"){
    const message=JSON.parse(opts.body);
+   if(message.subject.includes(" · f0undr Drive")){
+     assert.ok(message.html.includes("Review security"));
+     return Response.json({id:"notification"});
+   }
    lastSubject=message.subject;
    mailCode=message.text.match(/[0-9]{6}/)[0];
    assert.ok(message.html.includes(">"+mailCode+"<"));
@@ -335,6 +339,32 @@ async function main(){
  const addFolder=async(name,parentId=null)=>(await (await call("items",{name,parentId})).json()).folder;
  const trash=async()=> (await (await call("items?section=trash")).json()).folders;
  const change=(id,method,auth=token)=>fetch(origin+"/api/items/folder/"+id,{method,headers:{Authorization:"Bearer "+auth},body:method==="PATCH"?JSON.stringify({trashed:true}):undefined});
+ const ticketRows=await (await call("tools",{action:"ticket",text:"Missing preview"},outside)).json();
+ assert.equal(ticketRows.length,1);
+ const answer={action:"reply",id:ticketRows[0].id,text:"Please refresh."};
+ assert.equal((await call("tools",answer,outside)).status,403);
+ assert.equal((await call("tools",{action:"tickets",admin:true},outside)).status,403);
+ assert.deepEqual(await (await call("tools",{action:"tickets"})).json(),[]);
+ await db.execute("UPDATE users SET role='admin' WHERE id='owner'");
+ assert.equal((await call("tools",answer)).status,200);
+ assert.equal((await call("tools",answer)).status,409);
+ await db.execute("UPDATE users SET role='user' WHERE id='owner'");
+ assert.equal((await (await call("tools",{action:"tickets"},outside)).json())[0].reply,answer.text);
+ assert.deepEqual(await (await call("tools",{action:"usage"},outside)).json(),[]);
+ assert.equal((await call("items?section=recent")).status,200);
+ console.log("PASS: private tickets, admin replies, duplicate resolution, recent and storage queries");
+ const duplicateHash="b".repeat(64);
+ for(const id of ["first","second"]){
+   await db.execute("INSERT INTO files(id,owner_id,name,mime_type,size_bytes,storage_key,sha256,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)",[id,"owner",id+".txt","text/plain",4,id,duplicateHash,"2026-01-01","2026-01-01"]);
+ }
+ assert.equal((await (await call("tools",{action:"duplicates"})).json()).length,2);
+ assert.deepEqual(await (await call("tools",{action:"duplicates"},outside)).json(),[]);
+ await call("tools",{action:"opened",id:"first"},outside);
+ assert.deepEqual((await (await call("tools",{action:"overview"},outside)).json()).frequent,[]);
+ await call("tools",{action:"opened",id:"second"});
+ assert.equal((await (await call("tools",{action:"overview"})).json()).frequent[0].id,"second");
+ await db.execute("DELETE FROM files WHERE owner_id='owner' AND id IN ('first','second')");
+ console.log("PASS: duplicate grouping and preview history isolation");
  const rootFolder=await addFolder("browser");
  assert.equal((await call("tools",{action:"trends"},outside)).status,403);
  assert.equal((await call("tools",{action:"lock",payload:"ciphertext"})).status,200);

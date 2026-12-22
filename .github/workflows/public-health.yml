@@ -1,0 +1,31 @@
+name: Public page checks
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '37 4 * * *'
+  push:
+    branches: [main]
+    paths:
+      - 'web/src/app/**'
+      - 'web/src/lib/site.json'
+      - 'web/src/components/PublicGuides.tsx'
+permissions:
+  contents: read
+concurrency:
+  group: public-health
+  cancel-in-progress: true
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - if: github.event_name == 'push'
+        run: sleep 180
+      - run: node scripts/public-health.mjs ${{ github.event_name == 'push' && '--notify' || '' }}

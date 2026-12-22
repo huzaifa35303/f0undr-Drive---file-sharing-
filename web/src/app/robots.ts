@@ -1,5 +1,6 @@
 import type { MetadataRoute } from "next";
-import { site, hidden } from "@/lib/site.json";
+import config from "@/lib/site.json";
+const { site, hidden } = config;
 
 export default function robots(): MetadataRoute.Robots {
   return {

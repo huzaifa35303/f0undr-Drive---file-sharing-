@@ -1,8 +1,9 @@
 "use client";
 import {useEffect,useState} from "react";
+import {Support} from "./Support";
 import {send} from "./Library";
 import {formatBytes} from "@/lib/format";
-type User={email:string;id:string;epoch:number;access_state:string;storage_quota_bytes:number};
+type User={used_bytes:number;email:string;id:string;epoch:number;access_state:string;storage_quota_bytes:number};
 export function AdminTools({users,me,reload}:{users:User[];me:string;reload:()=>void}){
  const [rows,setRows]=useState<{day:string;bytes:number}[]>([]);
  const [message,setMessage]=useState(""),[busy,setBusy]=useState(false);
@@ -21,10 +22,14 @@ export function AdminTools({users,me,reload}:{users:User[];me:string;reload:()=>
  }
  return <section className="grid gap-4 md:grid-cols-2 text-sm">
   <article className="md:col-span-2 rounded-xl bg-[var(--surface)] p-5 space-y-2">
+   <div className="flex flex-wrap justify-between gap-3"><strong>Capacity alerts</strong><a href="/status" target="_blank" rel="noopener" className="underline">Service status</a></div>
+   {users.filter(u=>u.used_bytes>=u.storage_quota_bytes*0.9).map(u=><p key={u.id} className="break-all text-[var(--warning)]">{u.email} · {formatBytes(u.used_bytes)} of {formatBytes(u.storage_quota_bytes)} · {u.used_bytes>u.storage_quota_bytes?"Over quota":"Near quota"}</p>)}
+   {users.every(u=>u.used_bytes<u.storage_quota_bytes*0.9)&&<p>No accounts at 90% of quota or higher.</p>}
    <h2 className="font-semibold">Storage trends · snapshots on dashboard visits</h2>
    <p>{formatBytes(capacity)} allocated · {formatBytes(Math.max(0,capacity-Number(rows[0]?.bytes||0)))} of allocated quotas remaining</p>
    {rows.map(r=><div key={r.day} className="flex gap-3 items-center">{r.day}<progress className="flex-1 min-w-0" value={Number(r.bytes)} max={Math.max(1,capacity,Number(r.bytes))}/>{formatBytes(Number(r.bytes))}</div>)}
   </article>
+  <Support admin/>
   {[false,true].map(block=><form key={String(block)} className="grid gap-3 rounded-xl bg-[var(--surface)] p-5" onSubmit={e=>{e.preventDefault();void submit(e.currentTarget,block)}}>
    <h2 className="font-semibold">{block?"Suspend account":"Announcement"}</h2>
    <select name="id" required className={field}>{!block&&<option value="all">Everyone</option>}{users.filter(u=>!block||u.id!==me&&u.access_state==="active").map(u=><option key={u.id} value={u.id}>{u.email}</option>)}</select>

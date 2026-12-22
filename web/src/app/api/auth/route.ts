@@ -1,3 +1,4 @@
+import { securityNotice } from "@/lib/securityNotice";
 import { consumeCode, sendCode } from "@/lib/emailVerification";
 import { checkAccountsPassword, identity, identityCookie } from "@/lib/f0undr";
 import { checkHuman, checkLimit, finishKey, issueStep, keyError } from "@/lib/verification";
@@ -248,6 +249,7 @@ export async function POST(req: NextRequest) {
       token: session.token,
       usage: await getUserStorageUsage(row.id),
     });
+    securityNotice(req,res,row.email,row.id);
     res.cookies.delete(identityCookie);
     res.cookies.set(SESSION_COOKIE_NAME, session.token, {
       httpOnly: true,

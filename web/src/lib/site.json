@@ -74,6 +74,7 @@
     ]
   ],
   "extra": [
+    "status",
     "privacy",
     "terms",
     "cookie-policy",

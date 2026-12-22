@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { site, name, topics } from "@/lib/site.json";
+import config from "@/lib/site.json";
+const { site, name, topics } = config;
 
 type Props = { params: Promise<{ slug: string }> };
 

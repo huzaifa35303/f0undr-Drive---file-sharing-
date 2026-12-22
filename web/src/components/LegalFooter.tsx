@@ -29,6 +29,7 @@ export function LegalFooter() {
           <Link href="/privacy" className="hover:text-[var(--ink)] hover:underline">
             Privacy Policy
           </Link>
+          <Link href="/status" className="hover:underline">Status</Link>
           <Link href="/terms" className="hover:text-[var(--ink)] hover:underline">
             Terms of Service
           </Link>

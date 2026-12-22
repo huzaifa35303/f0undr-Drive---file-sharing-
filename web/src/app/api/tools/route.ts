@@ -36,14 +36,58 @@ export async function POST(req:NextRequest){
    await db.execute("INSERT INTO drive_vault(id,owner,payload,bytes) VALUES(?,?,?,?)",[randomUUID(),uid,b.payload,b.payload.length]);
    return ok();
  }
+ if(b.action==="opened"){
+   if(typeof b.id!=="string")return fail("Choose a file.");
+   await db.execute("INSERT INTO drive_opens(owner,file_id,opened,visits) SELECT owner_id,id,?,1 FROM files WHERE owner_id=? AND id=? AND trashed_at IS NULL ON CONFLICT(owner,file_id) DO UPDATE SET opened=excluded.opened,visits=drive_opens.visits+1",[now,uid,b.id]);
+   return ok();
+ }
+ if(["ticket","tickets","reply"].includes(b.action)){
+   const admin=b.action==="reply"||b.admin===true;
+   if(admin && user.role!=="admin")return fail("Admin only.",403);
+   if(b.action!=="tickets"&&(!text||text.length>1500))return fail("Enter up to 1,500 characters.");
+   if(b.action==="ticket"){
+     const outstanding=await db.queryOne<{n:number}>("SELECT COUNT(*) AS n FROM drive_tickets WHERE owner=? AND reply IS NULL",[uid]);
+     if(Number(outstanding?.n)>=5)return fail("You already have five open requests.",429);
+     await db.execute("INSERT INTO drive_tickets(id,owner,message,created) VALUES(?,?,?,?)",[randomUUID(),uid,text,now]);
+   }
+   if(b.action==="reply"){
+     if(typeof b.id!=="string")return fail("Select a request.");
+     const ticket=await db.queryOne<{owner:string}>("UPDATE drive_tickets SET reply=? WHERE id=? AND reply IS NULL RETURNING owner",[text,b.id]);
+     if(!ticket)return fail("Request already resolved or unavailable.",409);
+     await logSystemEvent(ticket.owner,"announcement","An admin replied to your support request. Open Settings and select Privacy.");
+   }
+   return Response.json(admin
+     ? await db.queryAll("SELECT t.*,u.email FROM drive_tickets t JOIN users u ON t.owner=u.id ORDER BY CASE WHEN t.reply IS NULL THEN 0 ELSE 1 END,t.created DESC LIMIT 100")
+     : await db.queryAll("SELECT id,message,created,reply FROM drive_tickets WHERE owner=? ORDER BY created DESC LIMIT 50",[uid]));
+ }
+ if(b.action==="duplicates"){
+   const matches=await db.queryAll<{sha256:string}>(`SELECT f.id,f.name,f.size_bytes,f.created_at,f.sha256,d.name AS folder
+     FROM files f JOIN (SELECT sha256,size_bytes FROM files WHERE owner_id=? AND trashed_at IS NULL
+     AND length(sha256)=64 GROUP BY sha256,size_bytes HAVING COUNT(*)>1) duplicates
+     ON f.sha256=duplicates.sha256 AND f.size_bytes=duplicates.size_bytes
+     LEFT JOIN folders d ON d.id=f.folder_id AND d.owner_id=f.owner_id
+     WHERE f.owner_id=? AND f.trashed_at IS NULL ORDER BY f.size_bytes DESC,f.sha256,f.created_at LIMIT 200`,[uid,uid]);
+   return Response.json(matches.filter(row=>/^[a-f0-9]{64}$/i.test(row.sha256)));
+ }
+ if(b.action==="usage"){
+   return Response.json(await db.queryAll(`SELECT CASE
+     WHEN trashed_at IS NOT NULL THEN 'Trash'
+     WHEN mime_type LIKE 'image/%' THEN 'Images'
+     WHEN mime_type LIKE 'video/%' THEN 'Video'
+     WHEN mime_type LIKE 'audio/%' THEN 'Audio'
+     WHEN mime_type LIKE 'text/%' OR mime_type='application/pdf' OR mime_type LIKE '%document%' THEN 'Documents'
+     ELSE 'Other' END AS category, SUM(size_bytes) AS bytes, COUNT(*) AS count
+     FROM files WHERE owner_id=? GROUP BY 1 ORDER BY 2 DESC`,[uid]));
+ }
  if(b.action==="overview"){
-   const links=await db.queryAll("SELECT token,views,download_count,last_access,expires_at,resource_type,COALESCE((SELECT name FROM files WHERE id=resource_id),(SELECT name FROM folders WHERE id=resource_id)) AS name FROM share_links WHERE owner_id=? ORDER BY created_at DESC LIMIT 100",[uid]);
+   const links=await db.queryAll("SELECT id,token,views,download_count,last_access,expires_at,resource_type,COALESCE((SELECT name FROM files WHERE id=resource_id),(SELECT name FROM folders WHERE id=resource_id)) AS name FROM share_links WHERE owner_id=? ORDER BY created_at DESC LIMIT 100",[uid]);
    const requests=await db.queryAll("SELECT r.token,f.name,r.remaining,r.expires FROM drive_requests r JOIN folders f ON f.id=r.folder WHERE r.owner=? AND remaining>0 AND expires>?",[uid,Date.now()]);
    const folders=await db.queryAll("SELECT id,name FROM folders WHERE owner_id=? AND trashed_at IS NULL ORDER BY name",[uid]);
    const recent=await db.queryAll("SELECT id,name FROM files WHERE owner_id=? AND trashed_at IS NULL ORDER BY updated_at DESC LIMIT 5",[uid]);
+   const frequent=await db.queryAll("SELECT f.id,f.name FROM drive_opens o JOIN files f ON f.id=o.file_id AND f.owner_id=o.owner WHERE o.owner=? AND f.trashed_at IS NULL ORDER BY o.visits DESC,o.opened DESC LIMIT 5",[uid]);
    const pinned=await db.queryAll("SELECT id,name,'file' AS kind FROM files WHERE owner_id=? AND is_starred=1 AND trashed_at IS NULL UNION ALL SELECT id,name,'folder' FROM folders WHERE owner_id=? AND is_starred=1 AND trashed_at IS NULL",[uid,uid]);
    const pref=await db.queryOne<{cleanup:number}>("SELECT cleanup FROM drive_preferences WHERE id=?",[uid]);
-   return Response.json({links,requests,folders,recent,pinned,cleanup:!!pref?.cleanup});
+   return Response.json({links,requests,folders,recent,frequent,pinned,cleanup:!!pref?.cleanup});
  }
  if(b.action==="maintenance")return maintain(uid);
  if(b.action==="cleanup"){

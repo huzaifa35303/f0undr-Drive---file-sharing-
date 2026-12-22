@@ -1,6 +1,9 @@
 "use client";
 import React,{useState,useEffect} from "react";
 import {DriveFile,DriveFolder,formatBytes} from "@/lib/format";
+import {Duplicates} from "./Duplicates";
+import {OfflinePack} from "./OfflinePack";
+import {BatchRename} from "./BatchRename";
 import {Vault} from "./Vault";
 export async function send(body:object,url="/api/tools",method="POST"){
  const res=await fetch(url,{method,headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
@@ -10,7 +13,7 @@ export async function send(body:object,url="/api/tools",method="POST"){
 }
 type Item=DriveFile|DriveFolder;
 type Entry={id:string;name:string;kind:string};
-type Summary={pinned:Entry[];recent:Entry[];folders:Entry[];cleanup:boolean;links:{name:string;token:string;views:number;download_count:number;expires_at:string;last_access:string}[];requests:{name:string;token:string;expires:number}[]};
+type Summary={frequent:Entry[];pinned:Entry[];recent:Entry[];folders:Entry[];cleanup:boolean;links:{id:string;name:string;token:string;views:number;download_count:number;expires_at:string;last_access:string}[];requests:{name:string;token:string;expires:number}[]};
 const kind=(item:Item)=>"mime_type" in item?"file":"folder";
 const control="rounded-lg border border-[var(--line)] px-3 py-2 bg-[var(--surface)] max-w-full";
 const initial={type:"",after:"",before:"",size:"",owner:"",tag:""};
@@ -94,8 +97,9 @@ export function useLibrary(user:string,rawFiles:DriveFile[],rawFolders:DriveFold
  const toolbar=<section id="drive-library" className="mb-4 space-y-3 text-sm">
   <div className="flex gap-2 flex-wrap">{["Actions","Filters","Dashboard","Vault"].map(t=><button className={control+" aria-pressed:bg-[var(--accent-soft)]"} aria-pressed={panel===t} key={t} onClick={()=>{setPanel(panel===t?"":t);if(panel==="Filters")setFilters(initial);setPicked([]);setThread([])}}>{t}</button>)}</div>
   {home&&summary&&widgets!=="none"&&<div className="flex flex-wrap gap-3 items-center">
-   <strong>{widgets==="pins"?"Quick access":"Recent files"}</strong>
-   {(widgets==="pins"?summary.pinned:summary.recent).map(f=><button key={f.id} className="truncate max-w-44 underline" onClick={()=>f.kind==="folder"?open(f.id):window.open("/api/files/"+f.id+"/content","_blank","noopener")}>{f.name}</button>)}
+   <strong>{widgets==="pins"?"Quick access":widgets==="frequent"?"Frequently opened":"Recent files"}</strong>
+   {(widgets==="pins"?summary.pinned:widgets==="frequent"?summary.frequent:summary.recent).map(f=><button key={f.id} className="truncate max-w-44 underline" onClick={()=>f.kind==="folder"?open(f.id):window.open("/api/files/"+f.id+"/content","_blank","noopener")}>{f.name}</button>)}
+   {widgets==="frequent"&&!summary.frequent.length&&<span>Preview files to see them here.</span>}
    {widgets==="pins"&&!summary.pinned.length&&<span className="text-xs text-[var(--ink-muted)]">Star files or folders to pin them here</span>}
   </div>}
   {panel==="Filters"&&<div className="flex flex-wrap gap-2 items-end">
@@ -106,6 +110,14 @@ export function useLibrary(user:string,rawFiles:DriveFile[],rawFolders:DriveFold
   {panel==="Actions"&&<fieldset disabled={busy} className="rounded-xl bg-[var(--surface)] p-4 space-y-3 border border-[var(--line)]">
    <div className="flex flex-wrap gap-3"><strong>{chosen.length===1?first.name:chosen.length+" selected"}</strong>
    <button onClick={()=>{setPicked(items.map(f=>f.id));setThread([])}}>Select all</button><button onClick={()=>setPicked([])}>Clear</button></div>
+   {chosen.every(f=>f.owner_id===user)&&<BatchRename selected={chosen} apply={plan=>run(async()=>{
+     let done=0;
+     for(const {item,name} of plan){
+       try{await patch(item,{name});done++}
+       catch{throw Error("Renamed "+done+" of "+plan.length+". Stopped at "+item.name+". Review the remaining names.")}
+     }
+   })}/>}
+   <OfflinePack files={chosen.filter((item):item is DriveFile=>"mime_type" in item && item.owner_id===user)}/>
    {chosen.length>0&&<>
    <div className="flex flex-wrap gap-3 items-center">
     <button onClick={()=>run(async()=>{for(const f of chosen)await patch(f,{isStarred:!first.is_starred})})}>{first.is_starred?"Unpin":"Pin"}</button>
@@ -131,14 +143,15 @@ export function useLibrary(user:string,rawFiles:DriveFile[],rawFolders:DriveFold
    </>}
   </fieldset>}
   {panel==="Dashboard"&&summary&&<div className="rounded-xl bg-[var(--surface)] border border-[var(--line)] p-4 space-y-3">
-   <label>Home widget <select className={control} value={widgets} onChange={e=>{setWidgets(e.target.value);localStorage.setItem(key,e.target.value)}}><option value="pins">Quick access</option><option value="recent">Recent files</option><option value="none">Hidden</option></select></label>
+   <label>Home widget <select className={control} value={widgets} onChange={e=>{setWidgets(e.target.value);localStorage.setItem(key,e.target.value)}}><option value="pins">Quick access</option><option value="recent">Recent files</option><option value="frequent">Frequently opened</option><option value="none">Hidden</option></select></label>
    <label className="hidden lg:block">Sidebar width <input type="range" min="208" max="360" value={width} onChange={e=>{setWidth(Number(e.target.value));localStorage.setItem(key+"-width",e.target.value)}}/> {width}px</label>
-   <p>Ctrl+A select all · F2 rename · Delete move to Trash · / search · Esc close</p>
+   <Duplicates refresh={refresh}/>
+   <p>Ctrl+K quick actions · Ctrl+A select all · F2 rename · Delete move to Trash · / search · Esc close</p>
    <label className="block"><input type="checkbox" checked={summary.cleanup} onChange={e=>{const enabled=e.target.checked;if(!enabled||confirm("Permanently remove items trashed over 30 days ago when you open Drive?"))void run(()=>send({action:"cleanup",enabled}))}}/> Clean Trash after 30 days on Drive visits</label>
    <h3 className="font-semibold">Upload requests</h3>
    {summary.requests.map(r=><div key={r.token}>{r.name} · {new Date(Number(r.expires)).toLocaleString()} <button onClick={()=>navigator.clipboard.writeText(location.origin+"/request#"+r.token)}>Copy link</button> <button onClick={()=>run(()=>send({action:"revoke",id:r.token}))}>Revoke</button></div>)}
    <h3 className="font-semibold">Shared link activity</h3>
-   {summary.links.map(l=><p key={l.token}>{l.name} · {l.views} views · {l.download_count} downloads · Last access {l.last_access||"—"} · Expires {l.expires_at||"never"}</p>)}
+   {summary.links.map(l=><p key={l.token}>{l.name} · {l.views} views · {l.download_count} downloads · Last access {l.last_access||"—"} · Expires {l.expires_at||"never"} <button className="underline" onClick={()=>navigator.clipboard.writeText(location.origin+"/s/"+l.token).then(()=>notice("Link copied")).catch(()=>notice("Clipboard unavailable",true))}>Copy</button> <button disabled={busy} className="underline" onClick={()=>{if(confirm("Revoke access through this link?"))void run(async()=>{const response=await fetch("/api/shares?linkId="+encodeURIComponent(l.id),{method:"DELETE"});if(!response.ok)throw Error("Could not revoke link")})}}>Revoke</button></p>)}
   </div>}
   {panel==="Vault"&&<Vault/>}
  </section>;

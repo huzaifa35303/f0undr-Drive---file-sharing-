@@ -20,6 +20,9 @@ export default function DriveHome({ children }: { children: React.ReactNode }) {
   });
 
   useEffect(() => {
+    if (process.env.NODE_ENV === "production" && "serviceWorker" in navigator) {
+      void navigator.serviceWorker.register("/drive-sw.js").catch(()=>console.warn("Offline fallback unavailable"));
+    }
     const controller = new AbortController();
     fetch("/api/auth", {signal: AbortSignal.any([controller.signal, AbortSignal.timeout(12000)]), cache: "no-store"})
       .then((r) => { if (!r.ok) throw Error("Unable to check session"); return r.json(); })

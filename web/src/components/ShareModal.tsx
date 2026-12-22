@@ -1,4 +1,5 @@
 "use client";
+import { ShareQR } from "./QuickActions";
 
 import React, { useEffect, useState } from "react";
 import { Check, Copy, Globe, Lock, Trash2, UserPlus, X } from "lucide-react";
@@ -329,6 +330,7 @@ export function ShareModal({ target, onClose }: ShareModalProps) {
                       </div>
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0">
+                      <ShareQR token={link.token}/>
                       <button
                         type="button"
                         onClick={() => copyLink(link.token, link.id)}

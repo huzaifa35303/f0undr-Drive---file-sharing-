@@ -1,3 +1,4 @@
+import { securityNotice } from "@/lib/securityNotice";
 import { randomUUID } from "node:crypto";
 import { after, NextRequest } from "next/server";
 import { getDb } from "@/lib/db";
@@ -56,5 +57,7 @@ export async function POST(req:NextRequest) {
     [hashPassword(password),row.id,email,row.password_hash,row.epoch]);
   if (!result) return fail("Account changed. Please start again.",409,true);
   await logSystemEvent(row.id,"password_changed",change ? "Drive password changed" : "Drive password reset by email");
-  return Response.json({ok:true});
+  const response = Response.json({ok:true});
+  securityNotice(req,response,row.email,row.id,true);
+  return response;
 }

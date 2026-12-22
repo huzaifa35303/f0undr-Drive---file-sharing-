@@ -2,6 +2,7 @@
 
 import {useLibrary} from "./Library";
 import {DescriptionButton,DescriptionDialog,DescriptionItem} from "./Description";
+import { QuickActions } from "./QuickActions";
 import {Notifications,Notice,LabelDot,FileOptions} from "./WorkspaceExtras";
 import { DriveTools } from "./DriveTools";
 import { useTransfers } from "./Transfers";
@@ -151,11 +152,25 @@ export function DriveWorkspace({ user, initialUsage, initialListing, onLogout, o
   const [dragActive, setDragActive] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
+  const viewPreference = "drive-view-" + user.id;
+  useEffect(() => {
+    try { setViewMode(localStorage.getItem(viewPreference)==="list"?"list":"grid") } catch {}
+  }, [viewPreference]);
+  function rememberView(mode: "grid" | "list") {
+    setViewMode(mode);
+    try { localStorage.setItem(viewPreference,mode) } catch {}
+  }
   const [collapsed,setCollapsed]=useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [newMenuOpen, setNewMenuOpen] = useState(false);
 
   const [previewFile, setPreviewFile] = useState<PreviewFile | null>(null);
+  const previewId = previewFile?.id;
+  useEffect(()=>{
+    if (!previewId) return;
+    const timer=setTimeout(()=>void fetch("/api/tools",{method:"POST",body:JSON.stringify({action:"opened",id:previewId})}).catch(()=>null),600);
+    return ()=>clearTimeout(timer);
+  },[previewId]);
   const [shareTarget, setShareTarget] = useState<{ type: "file" | "folder"; id: string; name: string; expiry?:string } | null>(null);
   const [events,setEvents]=useState<Notice[]>([]);
   const [accountOpen, setAccountOpen] = useState(false);
@@ -649,6 +664,16 @@ export function DriveWorkspace({ user, initialUsage, initialListing, onLogout, o
           </div>
 
           <div className="flex items-center gap-2">
+            <QuickActions search={value=>{switchSection("my-drive");setSearchQuery(value)}} actions={[
+              ...navItems.map(item=>({label:item.label,run:()=>switchSection(item.id)})),
+              {label:"Account settings",run:()=>setAccountOpen(true)},
+              {label:"Switch to "+(viewMode==="grid"?"list":"grid")+" view",run:()=>rememberView(viewMode==="grid"?"list":"grid")},
+              ...(section==="my-drive"&&!searchQuery?[{label:"New folder",run:()=>setNewFolderOpen(true)},{label:"Upload files",run:()=>fileInputRef.current?.click()}]:[]),
+              ...(loadedView===viewKey&&section!=="trash"?[
+                ...folders.map(f=>({label:f.name,detail:"Folder",run:()=>{switchSection(section==="shared"?"shared":"my-drive");setCurrentFolderId(f.id)}})),
+                ...files.map(f=>({label:f.name,detail:formatBytes(f.size_bytes),run:()=>setPreviewFile(f)}))
+              ]:[])
+            ]}/>
             <Notifications events={events} userId={user.id}/>
 
             <button
@@ -662,7 +687,7 @@ export function DriveWorkspace({ user, initialUsage, initialListing, onLogout, o
             <div className="flex rounded-lg border border-[var(--line)] p-0.5 bg-[var(--bg)]">
               <button
                 type="button"
-                onClick={() => setViewMode("grid")}
+                onClick={() => rememberView("grid")}
                 aria-label="Grid view"
                 className={`p-1.5 rounded-md ${
                   viewMode === "grid" ? "bg-[var(--surface)] text-[var(--ink)] shadow-xs" : "text-[var(--ink-muted)]"
@@ -672,7 +697,7 @@ export function DriveWorkspace({ user, initialUsage, initialListing, onLogout, o
               </button>
               <button
                 type="button"
-                onClick={() => setViewMode("list")}
+                onClick={() => rememberView("list")}
                 aria-label="List view"
                 className={`p-1.5 rounded-md ${
                   viewMode === "list" ? "bg-[var(--surface)] text-[var(--ink)] shadow-xs" : "text-[var(--ink-muted)]"
