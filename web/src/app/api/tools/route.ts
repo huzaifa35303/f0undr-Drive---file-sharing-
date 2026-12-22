@@ -1,3 +1,4 @@
+import {ownership} from "@/lib/ownership";
 import {NextRequest} from "next/server";
 import {getRequestUser} from "@/lib/auth";
 import {getDb} from "@/lib/db";
@@ -13,6 +14,7 @@ export async function POST(req:NextRequest){
  const b=await req.json().catch(()=>null);
  if(!b)return fail("Invalid input.");
  const db=await getDb(),uid=user.id,now=new Date().toISOString();
+ if(["transfers","offer","cancelTransfer","acceptTransfer"].includes(b.action))return ownership(uid,b);
  const text=typeof b.text==="string"?b.text.trim():"";
  if(text.length>2000||text.includes("\0"))return fail("Text too long or invalid.");
  if(b.action==="announce"||b.action==="trends"){
@@ -117,6 +119,11 @@ export async function POST(req:NextRequest){
    return Response.json(await db.queryAll("SELECT n.id,u.name,n.message,n.created FROM drive_notes n JOIN users u ON n.author=u.id WHERE n.kind=? AND n.item=? ORDER BY n.created DESC LIMIT 100",[kind,b.id]));
  }
  if(item.owner_id!==uid)return fail("Owner only.",403);
+ if(b.action==="icon"&&folder){
+   if(!["folder","team","favorite","project","docs","photos"].includes(text))return fail("Unknown folder icon.");
+   await db.execute("UPDATE folders SET icon=? WHERE id=? AND owner_id=?",[text,b.id,uid]);
+   return ok();
+ }
  if(b.action==="request"&&folder){
    const token=randomBytes(32).toString("hex");
    await db.execute("INSERT INTO drive_requests(token,owner,folder,expires,remaining) VALUES(?,?,?,?,1)",[token,uid,b.id,Date.now()+86400000]);

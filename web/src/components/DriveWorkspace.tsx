@@ -2,6 +2,7 @@
 
 import {useLibrary} from "./Library";
 import {DescriptionButton,DescriptionDialog,DescriptionItem} from "./Description";
+import { FolderSymbol } from "./TeamSpace";
 import { QuickActions } from "./QuickActions";
 import {Notifications,Notice,LabelDot,FileOptions} from "./WorkspaceExtras";
 import { DriveTools } from "./DriveTools";
@@ -892,7 +893,7 @@ export function DriveWorkspace({ user, initialUsage, initialListing, onLogout, o
                           }}
                           className="flex items-center gap-3 min-w-0 flex-1 text-left"
                         >
-                          <Folder className="w-5 h-5 text-[var(--accent)] shrink-0 fill-[var(--accent-soft)]" aria-hidden="true" />
+                          <FolderSymbol icon={folder.icon}/>
                           <div className="min-w-0">
                             <div className="text-sm font-medium text-[var(--ink)] truncate"><LabelDot color={folder.color}/>{folder.name}</div>
                             {folder.shared_by_name && (
@@ -1140,7 +1141,7 @@ export function DriveWorkspace({ user, initialUsage, initialListing, onLogout, o
                           }}
                           className="flex items-center gap-2.5 font-medium text-[var(--ink)] hover:text-[var(--accent)]"
                         >
-                          <Folder className="w-4 h-4 text-[var(--accent)] fill-[var(--accent-soft)]" aria-hidden="true" />
+                          <FolderSymbol icon={folder.icon}/>
                           <span><LabelDot color={folder.color}/>{folder.name}</span>
                         </button>
                         <div className="max-w-xs sm:max-w-md">{lib.select(folder)}{noteButton(folder,"folder")}</div>

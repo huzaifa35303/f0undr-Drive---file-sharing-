@@ -23,6 +23,7 @@ const linkColumns = {
 };
 
 const migrations = [
+{table:"folders",name:"icon",type:"TEXT"},
 {"table":"files","name":"tags","type":"TEXT"},
 {"table":"files","name":"cover","type":"TEXT"},
 {"table":"folders","name":"tags","type":"TEXT"},
@@ -142,6 +143,7 @@ const SCHEMA_STATEMENTS = [
 "CREATE TABLE IF NOT EXISTS drive_notes (id TEXT PRIMARY KEY, kind TEXT NOT NULL, item TEXT NOT NULL, author TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, message TEXT NOT NULL, created TEXT NOT NULL)",
 "CREATE TABLE IF NOT EXISTS drive_requests (token TEXT PRIMARY KEY, owner TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, folder TEXT NOT NULL REFERENCES folders(id) ON DELETE CASCADE, expires BIGINT NOT NULL, remaining INTEGER NOT NULL)",
 "CREATE TABLE IF NOT EXISTS drive_limits (id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, until_ms BIGINT, base_bytes BIGINT, temporary_bytes BIGINT, resume_ms BIGINT)",
+"CREATE TABLE IF NOT EXISTS drive_transfers (id TEXT PRIMARY KEY, file_id TEXT NOT NULL UNIQUE REFERENCES files(id) ON DELETE CASCADE, sender TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, recipient TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, revision TEXT NOT NULL, expires BIGINT NOT NULL)",
 "CREATE TABLE IF NOT EXISTS drive_tickets (id TEXT PRIMARY KEY, owner TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, message TEXT NOT NULL, created TEXT NOT NULL, reply TEXT)",
 "CREATE TABLE IF NOT EXISTS drive_opens (owner TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, file_id TEXT NOT NULL REFERENCES files(id) ON DELETE CASCADE, opened TEXT NOT NULL, visits INTEGER NOT NULL, PRIMARY KEY(owner,file_id))",
 "CREATE TABLE IF NOT EXISTS drive_usage (id TEXT REFERENCES users(id) ON DELETE CASCADE, day TEXT, bytes BIGINT NOT NULL, PRIMARY KEY(id,day))",
@@ -297,6 +299,7 @@ async function getPgClient(): Promise<DbClient> {
     globalForDb.__f0undrDrivePgReady = (async () => {
       const setup = [
         ...SCHEMA_STATEMENTS,
+        "ALTER TABLE drive_transfers ENABLE ROW LEVEL SECURITY",
         "ALTER TABLE drive_tickets ENABLE ROW LEVEL SECURITY",
         "ALTER TABLE drive_opens ENABLE ROW LEVEL SECURITY",
         "ALTER TABLE users ADD COLUMN IF NOT EXISTS verified_email TEXT",

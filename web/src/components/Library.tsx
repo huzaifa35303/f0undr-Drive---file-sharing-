@@ -1,6 +1,8 @@
 "use client";
 import React,{useState,useEffect} from "react";
 import {DriveFile,DriveFolder,formatBytes} from "@/lib/format";
+import {TeamSpace} from "./TeamSpace";
+import {Ownership} from "./Ownership";
 import {Duplicates} from "./Duplicates";
 import {OfflinePack} from "./OfflinePack";
 import {BatchRename} from "./BatchRename";
@@ -117,6 +119,9 @@ export function useLibrary(user:string,rawFiles:DriveFile[],rawFolders:DriveFold
        catch{throw Error("Renamed "+done+" of "+plan.length+". Stopped at "+item.name+". Review the remaining names.")}
      }
    })}/>}
+   {chosen.length===1&&first.owner_id===user&&"parent_id" in first&&<label>Folder icon <select className={control} value={first.icon||"folder"} onChange={e=>{const text=e.target.value;void run(()=>send({action:"icon",type:"folder",id:first.id,text}))}}>
+     {["folder","team","project","docs","photos","favorite"].map(symbol=><option key={symbol} value={symbol}>{symbol}</option>)}
+   </select></label>}
    <OfflinePack files={chosen.filter((item):item is DriveFile=>"mime_type" in item && item.owner_id===user)}/>
    {chosen.length>0&&<>
    <div className="flex flex-wrap gap-3 items-center">
@@ -131,6 +136,9 @@ export function useLibrary(user:string,rawFiles:DriveFile[],rawFolders:DriveFold
     <input required className={control} type="email" placeholder="Teammate email" value={recipient} onChange={e=>setRecipient(e.target.value)}/>
     <select className={control} value={role} onChange={e=>setRole(e.target.value)}><option value="viewer">Viewer</option><option value="editor">Editor</option></select>
     <button>Share selected</button>
+    {chosen.length===1&&first.owner_id===user&&"folder_id" in first&&!first.folder_id&&<button type="button" disabled={!recipient.trim()} className="underline" onClick={()=>{
+      if(confirm("Offer ownership of "+first.name+" to "+recipient+" for 24 hours? You will lose access if they accept. Review or cancel in Dashboard."))void run(()=>send({action:"offer",id:first.id,email:recipient}));
+    }}>Offer ownership</button>}
    </form>
    {chosen.length===1&&<div className="space-y-2">
     {"parent_id" in first&&<button className={control} onClick={()=>run(async()=>{const r=await send({action:"request",type:"folder",id:first.id});prompt("Copy this single-use upload link. Expires in 24 hours.",location.origin+"/request#"+r.token)})}>Request a file</button>}
@@ -145,6 +153,8 @@ export function useLibrary(user:string,rawFiles:DriveFile[],rawFolders:DriveFold
   {panel==="Dashboard"&&summary&&<div className="rounded-xl bg-[var(--surface)] border border-[var(--line)] p-4 space-y-3">
    <label>Home widget <select className={control} value={widgets} onChange={e=>{setWidgets(e.target.value);localStorage.setItem(key,e.target.value)}}><option value="pins">Quick access</option><option value="recent">Recent files</option><option value="frequent">Frequently opened</option><option value="none">Hidden</option></select></label>
    <label className="hidden lg:block">Sidebar width <input type="range" min="208" max="360" value={width} onChange={e=>{setWidth(Number(e.target.value));localStorage.setItem(key+"-width",e.target.value)}}/> {width}px</label>
+   <TeamSpace refresh={refresh}/>
+   <Ownership refresh={refresh}/>
    <Duplicates refresh={refresh}/>
    <p>Ctrl+K quick actions · Ctrl+A select all · F2 rename · Delete move to Trash · / search · Esc close</p>
    <label className="block"><input type="checkbox" checked={summary.cleanup} onChange={e=>{const enabled=e.target.checked;if(!enabled||confirm("Permanently remove items trashed over 30 days ago when you open Drive?"))void run(()=>send({action:"cleanup",enabled}))}}/> Clean Trash after 30 days on Drive visits</label>

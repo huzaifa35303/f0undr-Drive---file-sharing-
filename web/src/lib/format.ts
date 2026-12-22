@@ -24,6 +24,7 @@ export interface StorageUsage {
 }
 
 export interface DriveFolder {
+  icon?: string|null;
   id: string;
   owner_id: string;
   color?: string|null;
